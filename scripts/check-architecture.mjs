@@ -135,11 +135,22 @@ const conversationServiceSource = fs.readFileSync(path.join(root, 'backend/src/s
 const workerSource = fs.readFileSync(path.join(root, 'backend/src/worker.ts'), 'utf8');
 const renderSource = fs.readFileSync(path.join(root, 'render.yaml'), 'utf8');
 const composeSource = fs.readFileSync(path.join(root, 'compose.yaml'), 'utf8');
-const envExampleSource = fs.readFileSync(path.join(root, '.env.example'), 'utf8');
-const dockerEnvExampleSource = fs.readFileSync(path.join(root, '.env.docker.example'), 'utf8');
+const readRequiredTextFile = (relativePath) => {
+  try {
+    return fs.readFileSync(path.join(root, relativePath), 'utf8');
+  } catch (error) {
+    if (error?.code === 'ENOENT') {
+      errors.push(`Required configuration example is missing: ${relativePath}. Restore and commit this file at the repository root.`);
+      return '';
+    }
+    throw error;
+  }
+};
+const envExampleSource = readRequiredTextFile('.env.example');
+const dockerEnvExampleSource = readRequiredTextFile('.env.docker.example');
 if ((renderSource.match(/key: LLM_BACKUP_MODEL/g) || []).length < 2) errors.push('Render web and worker must both receive the AI fallback model configuration.');
 if (!composeSource.includes('GCP_API_KEY: ${GCP_API_KEY:-}') || !composeSource.includes('LLM_BACKUP_MODEL: ${LLM_BACKUP_MODEL:-}') || !composeSource.includes('AI_MODEL_PRICING_JSON: ${AI_MODEL_PRICING_JSON:-}')) errors.push('Docker API/worker environment must pass through Google AI key, fallback model and pricing configuration.');
-if (!envExampleSource.includes('GCP_API_KEY=') || !envExampleSource.includes('LLM_BACKUP_MODEL=') || !dockerEnvExampleSource.includes('GCP_API_KEY=') || !dockerEnvExampleSource.includes('LLM_BACKUP_MODEL=')) errors.push('Environment examples must document Google AI and fallback model configuration.');
+if (envExampleSource && dockerEnvExampleSource && (!envExampleSource.includes('GCP_API_KEY=') || !envExampleSource.includes('LLM_BACKUP_MODEL=') || !dockerEnvExampleSource.includes('GCP_API_KEY=') || !dockerEnvExampleSource.includes('LLM_BACKUP_MODEL='))) errors.push('Environment examples must document Google AI and fallback model configuration.');
 if (!inboxRoutesSource.includes('/api/v1/inbox/messages/:id/reconcile')) errors.push('Outbound reconciliation API is missing.');
 if (!channelRoutesSource.includes('inboundMessageKey: keys.inboundMessageKey') || !workerSource.includes('legacyInboundIdentity') || !pipelineSource.includes('options.inboundMessageKey')) errors.push('Inbound jobs must persist and reuse one stable message idempotency key across worker retries.');
 if (!workerSource.includes('Reservation expired during cleanup')) errors.push('Stale AI reservation cleanup is missing.');
