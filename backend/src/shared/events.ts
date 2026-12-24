@@ -6,7 +6,7 @@ import { currentTenantContext, runWithTenantContext } from './request-context.js
 export type InboxEventName =
   | 'message.created' | 'message.updated' | 'message.deleted' | 'conversation.updated'
   | 'conversation.deleted' | 'profile.updated' | 'summary.updated' | 'order.updated' | 'booking.updated';
-export type InboxEvent = { name: InboxEventName; data: any; propertyId: string; eventKey?: string };
+export type InboxEvent = { name: InboxEventName; data: any; propertyId: string; eventKey: string };
 export const inboxEvents = new EventEmitter();
 inboxEvents.setMaxListeners(0);
 export function eventBelongsToProperty(event: InboxEvent, propertyId: string) {
@@ -17,7 +17,7 @@ export async function persistRealtimeEvent(
   data: any,
   propertyId: string,
   eventKey: string,
-  organizationId?: string | null,
+  organizationId: string | null = null,
 ): Promise<void> {
   if (!propertyId || typeof propertyId !== 'string' || !eventKey || eventKey.length > 200)
     throw new Error('Realtime events require a propertyId and stable eventKey.');
@@ -26,7 +26,7 @@ export async function persistRealtimeEvent(
     await query(
       `insert into svc_platform.realtime_events(event_key,organization_id,property_id,event_name,payload)
        values($1,$2,$3,$4,$5::jsonb) on conflict(event_key) do nothing`,
-      [eventKey, organizationId || context.organizationId || null, propertyId, name, JSON.stringify(data ?? {})],
+      [eventKey, organizationId ?? context.organizationId ?? null, propertyId, name, JSON.stringify(data ?? {})],
     );
   });
 }
@@ -42,7 +42,7 @@ export function broadcast(name: InboxEventName, data: any, propertyId: string): 
     let lastError: unknown;
     for (let attempt = 1; attempt <= 3; attempt++) {
       try {
-        await persistRealtimeEvent(name, data, propertyId, event.eventKey, context.organizationId || null);
+        await persistRealtimeEvent(name, data, propertyId, event.eventKey, context.organizationId ?? null);
         return;
       } catch (error) {
         lastError = error;
