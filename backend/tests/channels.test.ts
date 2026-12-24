@@ -39,8 +39,11 @@ beforeAll(async () => {
   app = await buildApp({ initialize: false, property });
 });
 afterAll(async () => {
-  await app.close();
-  await closeDb();
+  try {
+    await app?.close();
+  } finally {
+    await closeDb();
+  }
 });
 
 describe('production channel delivery safety', () => {

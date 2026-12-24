@@ -16,7 +16,7 @@ import {
 import { recordOpenQuestion, ownerTopicOf, ownerAnswer } from './knowledge.js';
 import { FnbError } from '../../shared/errors.js';
 import { MAX_PROVIDER_ROUNDS_PER_REPLY } from '../../shared/ai-limits.js';
-import { recordAiUsage } from '../tenant/tenant.js';
+import { recordAiUsage } from '../tenant/index.js';
 import { priceItems, getMenu, getShop } from '../shop/index.js';
 import { checkTables, bookTable, bookingsForConversation, bookingAt } from '../booking/index.js';
 import {

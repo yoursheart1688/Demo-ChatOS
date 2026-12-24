@@ -1,7 +1,7 @@
 // Inbox-service: dịch tin của khách nước ngoài sang tiếng Việt, dịch câu trả lời sang ngôn ngữ của khách.
 import { query } from '../../db.js';
 import { broadcast } from '../../shared/events.js';
-import { reserveAiOperationQuota, recordAiUsage } from '../tenant/tenant.js';
+import { reserveAiOperationQuota, recordAiUsage } from '../tenant/index.js';
 
 export async function translateToLanguage(text: string, language: string): Promise<string | null> {
   const target =
@@ -89,7 +89,19 @@ export function translateMessageInBackground(
       'select property_id from svc_inbox.conversations where id=$1', [message.conversation_id],
     )).rows[0]?.property_id;
     if (!propertyId) return;
-    const idempotencyKey = `ai_translation:${message.conversation_id}:${message.id}:vi`;
+    const revision = message.edited_at ? new Date(message.edited_at).toISOString() : 'initial';
+    const idempotencyKey = `ai_translation:${message.conversation_id}:${message.id}:vi:${revision}`;
+    const source = String(message.content || message.transcript || '').slice(0, 5000);
+    if (!source.trim()) return;
+    // If a previous worker persisted the translation but crashed before settling usage,
+    // do not call the provider again. The reservation will remain conservatively visible.
+    const existing = await query<any>(
+      `select translation_vi from svc_inbox.messages
+        where id=$1 and content=$2 and transcript is not distinct from $3
+          and edited_at is not distinct from $4 and recalled_at is null and hidden_at is null`,
+      [message.id, message.content, message.transcript ?? null, message.edited_at ?? null],
+    );
+    if (!existing.rows[0] || String(existing.rows[0].translation_vi || '').trim()) return;
     const allowed = await reserveAiOperationQuota(propertyId, 'translation', idempotencyKey, {
       conversationId: message.conversation_id, messageId: message.id, language,
     });
@@ -97,7 +109,6 @@ export function translateMessageInBackground(
       console.warn('Translation skipped: AI credit or monthly budget limit reached', { conversationId: message.conversation_id });
       return;
     }
-    const source = String(message.content || '').slice(0, 5000);
     try {
       const translation = await translate(source);
       if (!translation) {
@@ -106,16 +117,18 @@ export function translateMessageInBackground(
       }
       const provider = process.env.ANTHROPIC_API_KEY ? 'anthropic' : process.env.OPENAI_API_KEY ? 'openai' : 'gemini';
       const model = process.env.LLM_MODEL || (provider === 'openai' ? 'gpt-4o-mini' : provider === 'gemini' ? 'gemini-3.5-flash-lite' : 'claude-haiku-5-5');
+      // Persist the provider result before settling its usage reservation. If the worker
+      // crashes after this write, a retry sees translation_vi and won't pay for a duplicate call.
+      const saved = await query<any>(
+        'update svc_inbox.messages set translation_vi=$2 where id=$1 and content=$3 and transcript is not distinct from $4 and edited_at is not distinct from $5 and recalled_at is null and hidden_at is null returning *',
+        [message.id, translation, message.content, message.transcript ?? null, message.edited_at ?? null],
+      );
       // Provider adapters do not expose token usage uniformly here; these are conservative text-token estimates.
       await recordAiUsage({ propertyId, idempotencyKey, provider, model,
         inputTokens: Math.ceil(source.length / 4), outputTokens: Math.ceil(String(translation).length / 4),
         conversationId: message.conversation_id, messageId: message.id,
-        metadata: { metering: 'character_based_estimate', source_characters: source.length, output_characters: String(translation).length },
+        metadata: { metering: 'character_based_estimate', source_characters: source.length, output_characters: String(translation).length, result_persisted: !!saved.rows[0] },
       });
-      const saved = await query<any>(
-        'update svc_inbox.messages set translation_vi=$2 where id=$1 and content=$3 and recalled_at is null and hidden_at is null returning *',
-        [message.id, translation, message.content],
-      );
       if (saved.rows[0]) await broadcast('message.updated', saved.rows[0], propertyId);
     } catch (error) {
       await recordAiUsage({ propertyId, idempotencyKey, provider: 'unknown', model: process.env.LLM_MODEL || 'provider-default', status: 'unknown', metadata: { error: String(error).slice(0, 500) } }).catch(() => {});

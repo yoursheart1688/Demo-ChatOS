@@ -7,9 +7,15 @@ import {
 import { dispatchDomainEvent, onDomainEvent } from './shared/domain-events.js';
 import { persistRealtimeEvent } from './shared/events.js';
 import { runWithTenantContext } from './shared/request-context.js';
-import { processInbound, processStoredInbound, deliverOutbound, failOutboundPermanently } from './svc/inbox/pipeline.js';
-import { applyGuestReaction } from './svc/inbox/message-actions.js';
-import { purgeExpiredMedia } from './svc/inbox/media.js';
+import {
+  processInbound,
+  processStoredInbound,
+  deliverOutbound,
+  failOutboundPermanently,
+  applyGuestReaction,
+  purgeExpiredMedia,
+  translateMessageInBackground,
+} from './svc/inbox/index.js';
 
 try { process.loadEnvFile(); } catch { /* .env is optional in hosted environments */ }
 if (process.env.NODE_ENV === 'production' && !process.env.DATABASE_URL)
@@ -21,8 +27,8 @@ let scheduledDay = '';
 
 registerJobHandler('system.cleanup', async () => {
   await query("delete from svc_tenant.invitations where expires_at < now()-interval '30 days' and (accepted_at is not null or revoked_at is not null)");
-  await query("delete from svc_platform.jobs where status in ('succeeded','dead') and coalesce(completed_at,created_at)<now()-interval '60 days'");
-  await query("delete from svc_platform.outbox_events where published_at<now()-interval '90 days' or dead_at<now()-interval '90 days'");
+  await query("delete from svc_platform.jobs where status='succeeded' and coalesce(completed_at,created_at)<now()-interval '60 days'");
+  await query("delete from svc_platform.outbox_events where published_at<now()-interval '90 days'");
   await query("delete from svc_platform.rate_limit_buckets where expires_at < now() - interval '1 day'");
   await query("delete from svc_platform.realtime_events where created_at < now() - interval '7 days'");
   await runWithTenantContext({ source: 'system' }, () => purgeExpiredMedia(500));
@@ -37,9 +43,20 @@ registerJobHandler('channel.accept-inbound', async (job) => {
     throw new Error('Invalid channel.accept-inbound payload');
   const createdAt = event.createdAt ? new Date(event.createdAt) : undefined;
   if (createdAt && !Number.isFinite(createdAt.getTime())) throw new Error('Invalid inbound event timestamp');
+  // Preserve the exact pre-0049 dedupe identity for jobs already in the queue during deploy.
+  // A legacy worker may have committed the message but died before completing its job; using
+  // the job ID here would create a second message instead of finding that earlier row.
+  const legacyInboundIdentity = event.externalMessageId
+    ? ['provider-message', event.propertyId, event.channel, event.channelAccountId || '', event.externalUserId, event.externalMessageId].join('|')
+    : JSON.stringify({
+        propertyId: event.propertyId, channel: event.channel, channelAccountId: event.channelAccountId,
+        externalUserId: event.externalUserId, text: event.text, attachments: event.attachments || [],
+        createdAt: createdAt || null,
+      });
+  const inboundMessageKey = String(job.payload?.inboundMessageKey || legacyInboundIdentity);
   await runWithTenantContext({
     propertyId: event.propertyId, organizationId: job.organization_id || undefined, source: 'worker',
-  }, () => processInbound({ ...event, createdAt }, { deferAi: true }));
+  }, () => processInbound({ ...event, createdAt }, { deferAi: true, inboundMessageKey }));
 });
 registerJobHandler('inbox.apply-reaction', async (job) => {
   const reaction = job.payload?.reaction;
@@ -95,6 +112,18 @@ registerJobHandler('inbox.process-inbound', async (job) => {
     processStoredInbound({ propertyId, conversationId, messageId, organizationId: job.organization_id || null }),
   );
 });
+registerJobHandler('inbox.translate-message', async (job) => {
+  const { propertyId, conversationId, messageId, language } = job.payload || {};
+  if (!propertyId || !conversationId || !messageId || !language) throw new Error('Invalid inbox.translate-message payload');
+  await runWithTenantContext({ propertyId, organizationId: job.organization_id || undefined, source: 'worker' }, async () => {
+    const message = (await query<any>(
+      `select id,conversation_id,content,transcript,attachments,created_at,edited_at from svc_inbox.messages
+        where id=$1 and conversation_id=$2 and direction in ('in','out') and recalled_at is null and hidden_at is null`,
+      [messageId, conversationId],
+    )).rows[0];
+    if (message) await translateMessageInBackground(message, String(language));
+  });
+});
 registerJobHandler('inbox.deliver-outbound', async (job) => {
   const { propertyId, conversationId, messageId, attachment, onSent } = job.payload || {};
   if (!propertyId || !conversationId || !messageId) throw new Error('Invalid inbox.deliver-outbound payload');
@@ -115,7 +144,9 @@ async function withLeaseHeartbeat<T>(label: string, renew: () => Promise<boolean
 }
 
 async function dispatchOutbox() {
-  const events = await claimOutbox(id, 25);
+  // The shared Postgres pool is intentionally small. Claim one event so every lease heartbeat
+  // starts immediately; horizontal worker replicas provide throughput without pre-leasing work.
+  const events = await claimOutbox(id, 1);
   for (const event of events) {
     try {
       await withLeaseHeartbeat(`outbox:${event.id}`, () => renewOutboxLease(event.id, id), async () => {
@@ -130,7 +161,9 @@ async function dispatchOutbox() {
 }
 
 async function runJobs() {
-  const jobs = await claimJobs(id, 8, 60_000);
+  // Match the small DB pool and 60-second lease: never pre-claim a batch that this process
+  // then processes serially while later jobs' leases expire before their handlers start.
+  const jobs = await claimJobs(id, 1, 60_000);
   for (const job of jobs) {
     try {
       await withLeaseHeartbeat(`job:${job.id}`, () => renewJobLease(job.id, id), async () => {

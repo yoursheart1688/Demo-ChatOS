@@ -124,8 +124,11 @@ afterAll(async () => {
   keys.forEach((k, i) => {
     if (saved[i] !== undefined) process.env[k] = saved[i];
   });
-  await app.close();
-  await closeDb();
+  try {
+    await app?.close();
+  } finally {
+    await closeDb();
+  }
 });
 const future = (days: number) => {
   const d = new Date();

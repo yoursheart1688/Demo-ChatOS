@@ -8,10 +8,14 @@ import { pgcrypto } from '@electric-sql/pglite/contrib/pgcrypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { readFileSync, rmSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import { currentTenantContext, runWithTenantContext } from './shared/request-context.js';
 
 const root = process.cwd();
+const backendRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const migrationsRoot = path.join(backendRoot, 'supabase', 'migrations');
+const seedPath = path.join(backendRoot, 'supabase', 'seed.sql');
 // Khoá DB: mỗi thư mục PGlite chỉ cho MỘT tiến trình mở. Hai server cùng mở một DB (vd. còn sót "npm run dev" cũ)
 // là cách nhanh nhất làm hỏng DB — server thứ hai sẽ dừng ngay và báo rõ thay vì âm thầm ghi đè.
 async function lockDataDir(dataDir: string) {
@@ -233,7 +237,7 @@ export async function initDb(options: { memory?: boolean } = {}) {
     ]) {
       const exists = await query('select 1 from public.hostia_migrations where name=$1', [name]);
       if (!exists.rows.length) {
-        await query(await fs.readFile(path.join(root, 'backend', 'supabase', 'migrations', name), 'utf8'));
+        await query(await fs.readFile(path.join(migrationsRoot, name), 'utf8'));
         await query('insert into public.hostia_migrations(name) values($1)', [name]);
       }
     }
@@ -246,7 +250,7 @@ export async function initDb(options: { memory?: boolean } = {}) {
     );
     if (!seedExists.rows.length) {
       await runWithTenantContext({ source: 'system' }, async () => {
-        await query(await fs.readFile(path.join(root, 'backend', 'supabase', 'seed.sql'), 'utf8'));
+        await query(await fs.readFile(seedPath, 'utf8'));
         await query("insert into public.hostia_migrations(name) values('seed.sql')");
       });
     }

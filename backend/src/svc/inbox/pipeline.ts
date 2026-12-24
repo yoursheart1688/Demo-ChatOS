@@ -315,7 +315,7 @@ export async function replyAsAi(
     replyText = String(replyText).replace(/\*\*(.+?)\*\*/g, '$1'); // Zalo / Messenger không hiểu chữ đậm **…**
     replyText = await fixStatusClaims(text, replyText, conv.id); // không để AI nói sai trạng thái đơn
     if (!hasProvider && property?.id && usageKey) {
-      const { recordAiUsage } = await import('../tenant/tenant.js');
+      const { recordAiUsage } = await import('../tenant/index.js');
       await recordAiUsage({ propertyId: property.id, idempotencyKey: usageKey, provider: 'mock', model: 'mock-template', status: 'settled', metadata: { cost_basis: 'no_external_provider' } });
     }
     // Last check before committing the outbound job; the worker checks mode again before provider send.
@@ -345,7 +345,7 @@ export async function replyAsAi(
           [property.id, usageKey],
         )).rows[0];
         if (!prior || prior.status === 'reserved') {
-          const { recordAiUsage } = await import('../tenant/tenant.js');
+          const { recordAiUsage } = await import('../tenant/index.js');
           await recordAiUsage({
             propertyId: property.id, idempotencyKey: usageKey,
             provider: process.env.ANTHROPIC_API_KEY ? 'anthropic' : process.env.OPENAI_API_KEY ? 'openai' : 'gemini',

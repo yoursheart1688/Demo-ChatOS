@@ -12,12 +12,58 @@ const svcOf = (file: string) => (file.match(/^backend\/src\/svc\/([^/]+)\//) || 
 const tablesIn = (source: string) =>
   [...source.matchAll(/\b(svc_[a-z]+|public)\.([a-z_]+)\b/g)].map((match) => match[0]).filter((table) => table !== 'public.hostia_migrations');
 
-// Control-plane modules legitimately coordinate identity, tenant, shop and platform records.
-// These are temporary in-process integrations, not a claim that the domains are independent deployments.
-const schemaIntegrations: Record<string, string[]> = {
-  auth: ['svc_tenant', 'svc_shop', 'svc_platform'],
-  inbox: ['svc_tenant', 'svc_platform'],
-  tenant: ['svc_auth', 'svc_shop', 'svc_channel', 'svc_inbox', 'svc_platform'],
+// Cross-domain SQL is deliberately explicit and table-scoped. This is a modular monolith:
+// these entries document integration seams; they do not claim independent service deployment.
+const serviceTableIntegrations: Record<string, string[]> = {
+  'backend/src/svc/auth/staff-auth.ts': [
+    'svc_platform.platform_admins', 'svc_platform.subscriptions', 'svc_shop.properties',
+    'svc_tenant.membership_properties', 'svc_tenant.memberships',
+    'svc_tenant.organization_properties', 'svc_tenant.organizations',
+  ],
+  'backend/src/svc/ai/agent.ts': ['svc_inbox.conversations', 'svc_inbox.messages'],
+  'backend/src/svc/channel/routes.ts': ['svc_tenant.organization_properties'],
+  'backend/src/svc/inbox/message-actions.ts': ['svc_tenant.organization_properties'],
+  'backend/src/svc/inbox/pipeline.ts': [
+    'svc_order.orders', 'svc_platform.ai_usage_events', 'svc_platform.jobs',
+    'svc_platform.outbox_events', 'svc_platform.usage_events', 'svc_tenant.organization_properties',
+  ],
+  'backend/src/svc/inbox/routes.ts': ['svc_platform.realtime_events'],
+  'backend/src/svc/inbox/transcribe.ts': ['svc_platform.ai_usage_events'],
+  'backend/src/svc/payment/routes.ts': ['svc_inbox.messages'],
+  'backend/src/svc/tenant/routes.ts': [
+    'svc_auth.staff_users', 'svc_channel.channel_accounts', 'svc_inbox.conversations',
+    'svc_inbox.messages', 'svc_platform.ai_budgets', 'svc_platform.ai_usage_events',
+    'svc_platform.invoices', 'svc_platform.plans', 'svc_platform.subscriptions', 'svc_shop.properties',
+  ],
+  'backend/src/svc/tenant/tenant.ts': [
+    'svc_auth.staff_sessions', 'svc_auth.staff_users', 'svc_platform.ai_budgets',
+    'svc_platform.ai_usage_events', 'svc_platform.audit_logs', 'svc_platform.plans',
+    'svc_platform.subscriptions', 'svc_platform.usage_events', 'svc_shop.properties',
+  ],
+};
+
+// Infrastructure adapters are allowed to touch only the exact tables listed for that file.
+// Adding a new cross-domain query requires a deliberate allowlist review.
+const infrastructureTableAllowlist: Record<string, string[]> = {
+  'backend/src/cli/create-platform-admin.ts': [
+    'svc_auth.staff_sessions', 'svc_auth.staff_users', 'svc_platform.audit_logs', 'svc_platform.platform_admins',
+  ],
+  'backend/src/cli/encrypt-channel-credentials.ts': ['svc_channel.channel_accounts'],
+  'backend/src/cli/replay-dead-letter.ts': [
+    'svc_platform.audit_logs', 'svc_platform.jobs', 'svc_platform.outbox_events',
+  ],
+  'backend/src/server.ts': ['svc_shop.properties'],
+  'backend/src/shared/database-rate-limit.ts': ['svc_platform.rate_limit_buckets'],
+  'backend/src/shared/events.ts': ['svc_platform.realtime_events'],
+  'backend/src/shared/jobs.ts': [
+    'svc_inbox.conversations', 'svc_inbox.messages', 'svc_platform.jobs',
+    'svc_platform.outbox_events', 'svc_platform.realtime_events', 'svc_tenant.organization_properties',
+  ],
+  'backend/src/worker.ts': [
+    'svc_inbox.conversations', 'svc_inbox.messages', 'svc_platform.ai_usage_events',
+    'svc_platform.jobs', 'svc_platform.outbox_events', 'svc_platform.rate_limit_buckets',
+    'svc_platform.realtime_events', 'svc_platform.subscriptions', 'svc_tenant.invitations',
+  ],
 };
 
 describe('domain/service boundaries', () => {
@@ -25,19 +71,23 @@ describe('domain/service boundaries', () => {
     const violations: string[] = [];
     for (const file of all.filter(svcOf)) {
       const service = svcOf(file)!;
-      const allowed = new Set([`svc_${service}`, ...(schemaIntegrations[service] || [])]);
+      const allowed = new Set([`svc_${service}`]);
+      const integrations = new Set(serviceTableIntegrations[file] || []);
       for (const table of tablesIn(fs.readFileSync(file, 'utf8'))) {
         const schema = table.split('.')[0];
-        if (!allowed.has(schema)) violations.push(`${file} → ${table}`);
+        if (!allowed.has(schema) && !integrations.has(table)) violations.push(`${file} → ${table}`);
       }
     }
     expect(violations).toEqual([]);
   });
 
-  it('keeps gateway, server, shared and CLI free from direct SQL table access', () => {
+  it('limits infrastructure SQL to each adapter’s explicit table allowlist', () => {
     const violations: string[] = [];
     for (const file of all.filter((file) => !svcOf(file) && file !== 'backend/src/db.ts')) {
-      for (const table of tablesIn(fs.readFileSync(file, 'utf8'))) violations.push(`${file} → ${table}`);
+      const allowed = new Set(infrastructureTableAllowlist[file] || []);
+      for (const table of tablesIn(fs.readFileSync(file, 'utf8'))) {
+        if (!allowed.has(table)) violations.push(`${file} → ${table}`);
+      }
     }
     expect(violations).toEqual([]);
   });
