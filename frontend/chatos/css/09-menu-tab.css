@@ -1,0 +1,119 @@
+/* Tab Món gọn: tìm món, danh sách món, giỏ hàng. Server ghép các file trong frontend/chatos/css theo thứ tự tên thành /chatos.css. */
+/* Tab Món gọn: ghi chú trên đầu → tìm món → nhóm món → danh sách hàng (tên · giá · − số ＋) → giỏ hàng + Lên đơn */
+.co-sec.order .co-notes-field {
+  margin: 0 0 12px;
+}
+.co-pick {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.co-pick-label {
+  color: var(--co-ink);
+  font-size: 13px;
+  font-weight: 700;
+}
+.co .co-dish-find {
+  height: 38px;
+  padding: 0 12px;
+  border: 1px solid #cfeaff;
+  border-radius: 10px;
+  background: #fff;
+  font-size: 13.5px;
+}
+.co .co-dish-find:focus {
+  outline: 0;
+  border-color: var(--co-sky);
+  box-shadow: 0 0 0 3px rgba(31, 167, 240, 0.18);
+}
+.co .co-cat-chips .co-btn.chip.on {
+  border-color: var(--co-sky);
+  background: var(--co-sky);
+  color: #fff;
+}
+.co-dish-list {
+  display: flex;
+  flex-direction: column;
+  max-height: 300px;
+  overflow-y: auto;
+  border: 1px solid var(--co-line-2);
+  border-radius: 12px;
+  background: #fff;
+}
+.co-dish-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 6px 10px 6px 12px;
+  border-bottom: 1px solid var(--co-line-2);
+  border-left: 3px solid transparent;
+}
+.co-dish-row:last-child {
+  border-bottom: 0;
+}
+.co-dish-row:hover {
+  background: #f6fbff;
+}
+.co-dish-row.picked {
+  border-left-color: var(--co-fresh-green);
+  background: #f1fbf4;
+}
+.co-dish-info {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 1px;
+}
+.co-dish-info .co-dish-title {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.co .co-dish-row .co-btn.primary {
+  background: var(--co-fresh-green);
+  border-color: var(--co-fresh-green);
+  box-shadow: none;
+}
+.co .co-dish-qty .co-btn {
+  border-radius: 8px;
+}
+.co-cart {
+  gap: 6px;
+  border: 1px solid #ffe0bf;
+  background: #fffaf3;
+}
+.co-cart.empty {
+  border-style: dashed;
+  background: #fff;
+}
+.co-cart.empty .co-cart-head {
+  color: var(--co-sub);
+  font-weight: 600;
+}
+.co-cart-head {
+  color: #b35400;
+}
+.co-cart-sum {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 2px;
+  padding-top: 6px;
+  border-top: 1px dashed #ffd2a8;
+  font-size: 14px;
+}
+.co-cart-sum b {
+  color: #d96a00;
+}
+.co .co-btn.co-make:not(:disabled) {
+  background: var(--co-fresh-orange);
+  border-color: var(--co-fresh-orange);
+  box-shadow: 0 4px 12px rgba(255, 138, 31, 0.3);
+}
+.co .co-btn.co-make:hover:not(:disabled) {
+  background: #f07a0c;
+}
+.co-pick-next {
+  margin: 0;
+  text-align: center;
+}

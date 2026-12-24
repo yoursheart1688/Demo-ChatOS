@@ -1,0 +1,130 @@
+/* Chi tiết màu theo logo (vàng, xanh), nút AI trả lời tiếp. Server ghép các file trong frontend/chatos/css theo thứ tự tên thành /chatos.css. */
+/* =================================================================
+   Chi tiết "trời xanh – lá xanh": ánh sáng, mây, chiều sâu — để giao diện không bị đơn điệu
+   ================================================================= */
+.co {
+  box-shadow:
+    0 18px 44px rgba(20, 60, 110, 0.12),
+    0 0 0 1px rgba(30, 111, 208, 0.06);
+}
+.co-side {
+  background:
+    radial-gradient(120% 60% at 0% 0%, rgba(50, 139, 120, 0.14), transparent 60%),
+    linear-gradient(180deg, #f4f9fc, #edf5fa);
+}
+.co-info-head {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(115deg, #103b69 0%, #1b628d 50%, #247e83 100%);
+}
+.co-info-head::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(105deg, transparent 30%, rgba(255, 255, 255, 0.16) 45%, transparent 60%);
+}
+.co-mark,
+.co-me {
+  background: linear-gradient(140deg, #1f7194, #328b78);
+  box-shadow: 0 4px 12px rgba(20, 60, 110, 0.22);
+}
+.co-row {
+  transition:
+    background 0.15s,
+    box-shadow 0.15s;
+}
+.co-row:hover {
+  background: rgba(255, 255, 255, 0.6);
+}
+.co-row[aria-selected='true'] {
+  box-shadow:
+    inset 3px 0 0 #f0a824,
+    0 4px 14px rgba(20, 60, 110, 0.1);
+}
+.co-msg.ai {
+  background: linear-gradient(160deg, #eef7fe, #ddeefb);
+  box-shadow:
+    inset 3px 0 0 rgba(30, 111, 208, 0.35),
+    0 1px 2px rgba(20, 60, 110, 0.06);
+}
+.co-msg.staff {
+  background: linear-gradient(160deg, #d6eeff, #b3defd);
+}
+.co-msg.staff.failed {
+  background: var(--co-danger-bg);
+}
+.co-msg.staff.recalled,
+.co-msg.ai.recalled {
+  background: transparent;
+  box-shadow: none;
+}
+.co-msg.staff.failed .co-who,
+.co-msg.staff.failed .co-meta {
+  color: var(--co-danger);
+}
+.co .co-send,
+.co .co-btn.primary {
+  background: linear-gradient(150deg, #57aa91, #287b76);
+  box-shadow: 0 4px 12px rgba(39, 126, 115, 0.24);
+}
+.co .co-send:hover:not(:disabled),
+.co .co-btn.primary:hover:not(:disabled) {
+  background: linear-gradient(150deg, #4b9c87, #287b76);
+}
+.co .co-chip[aria-pressed='true'] {
+  background: linear-gradient(150deg, #368c7b, #287b76);
+  box-shadow: 0 2px 8px rgba(39, 126, 115, 0.22);
+}
+.co-day {
+  background: rgba(50, 139, 120, 0.22);
+  color: #174f78;
+}
+.co :focus-visible {
+  outline-color: #1f7194;
+  box-shadow: 0 0 0 4px rgba(50, 139, 120, 0.28);
+}
+.co-msgs {
+  background:
+    radial-gradient(80% 45% at 85% 0%, rgba(255, 255, 255, 0.22), transparent 65%),
+    radial-gradient(60% 40% at 0% 100%, rgba(30, 111, 208, 0.07), transparent 60%);
+}
+.co-head {
+  background: linear-gradient(180deg, #fbfdff, #f0f7fd);
+}
+/* vàng của logo (ngọn lửa, chữ Hearth): số tin chưa đọc, chat đang chọn */
+.co-total,
+.co-pill,
+.co-badge {
+  background: #f3d178;
+  color: #0c306c;
+}
+
+/* Nút gọi AI trả lời tiếp (đầu khung chat, chỉ hiện khi AI đang tạm dừng vì nhân viên can thiệp) */
+.co-ai-back {
+  flex: none;
+  padding: 8px 14px;
+  border: 0;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #d9a441, #c57c39);
+  color: #fff;
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(197, 124, 57, 0.28);
+}
+.co-ai-back:hover {
+  filter: brightness(1.05);
+}
+.co-ai-back:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+@media (max-width: 720px) {
+  .co-ai-back {
+    padding: 7px 10px;
+    font-size: 12.5px;
+  }
+}

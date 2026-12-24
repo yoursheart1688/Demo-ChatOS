@@ -1,0 +1,126 @@
+/* Hoàn thiện trải nghiệm dùng hàng ngày: bề mặt, trạng thái tương tác, cuộn và thiết bị cảm ứng. */
+.co {
+  border-color: #d7e5ef;
+  border-radius: 20px;
+  box-shadow: 0 22px 58px rgba(13, 51, 84, 0.12), 0 2px 8px rgba(13, 51, 84, 0.035);
+  isolation: isolate;
+}
+.co-side {
+  background:
+    radial-gradient(130% 46% at 0% 0%, rgba(114, 176, 216, 0.14), transparent 66%),
+    linear-gradient(180deg, #f4f9fc 0%, #edf5fa 100%);
+}
+.co-top {
+  padding-top: 20px;
+}
+.co-row {
+  transition: background-color 180ms ease, box-shadow 180ms ease, border-color 180ms ease;
+}
+.co-row:hover {
+  background: rgba(255, 255, 255, 0.78);
+}
+.co-row[aria-selected='true'] {
+  border-color: rgba(36, 100, 153, 0.12);
+  background: linear-gradient(105deg, rgba(255, 255, 255, 0.96), rgba(231, 243, 251, 0.88));
+  box-shadow: inset 3px 0 0 #e8b34d, 0 5px 16px rgba(20, 60, 110, 0.07);
+}
+.co-head {
+  border-bottom: 1px solid rgba(196, 216, 230, 0.8);
+  background: linear-gradient(180deg, #fff 0%, #f7fafc 100%);
+}
+.co-info-head {
+  background: linear-gradient(115deg, #103b69 0%, #1c5c8b 54%, #247e83 100%);
+}
+.co .co-chip {
+  transition: transform 170ms ease, background-color 170ms ease, border-color 170ms ease, box-shadow 170ms ease;
+}
+.co .co-chip:hover {
+  transform: translateY(-1px);
+}
+.co .co-chip[aria-pressed='true'] {
+  border-color: #318b78;
+  background: linear-gradient(135deg, #368c7b, #287b76);
+  box-shadow: 0 4px 11px rgba(39, 126, 115, 0.18);
+}
+.co .co-send,
+.co .co-btn.primary {
+  box-shadow: 0 5px 14px rgba(47, 143, 105, 0.22);
+  transition: transform 160ms ease, box-shadow 160ms ease, filter 160ms ease;
+}
+.co .co-send:hover:not(:disabled),
+.co .co-btn.primary:hover:not(:disabled) {
+  filter: brightness(1.04);
+  transform: translateY(-1px);
+  box-shadow: 0 8px 18px rgba(47, 143, 105, 0.25);
+}
+.co-compose {
+  border-top: 1px solid rgba(196, 216, 230, 0.8);
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(12px);
+}
+.co-compose textarea {
+  border-color: #dce8f0;
+  background: #fbfdff;
+}
+.co-compose textarea:focus {
+  border-color: #6a9fc4;
+  box-shadow: 0 0 0 3px rgba(57, 132, 189, 0.1);
+}
+.co-msgs {
+  overscroll-behavior: contain;
+}
+.co-side,
+.co-msgs,
+.co-info-form {
+  scrollbar-color: rgba(60, 104, 139, 0.28) transparent;
+  scrollbar-width: thin;
+}
+.co :focus-visible {
+  outline: 2px solid #3984bd;
+  outline-offset: 2px;
+}
+.co button:disabled {
+  cursor: not-allowed;
+}
+.co .co-logout {
+  transition: border-color 160ms ease, background-color 160ms ease, color 160ms ease;
+}
+.co .co-logout:hover {
+  background: #fff4f3;
+}
+@media (max-width: 760px) {
+  .co {
+    border-radius: 14px;
+    box-shadow: 0 8px 24px rgba(13, 51, 84, 0.1);
+  }
+  .co-top {
+    padding-top: 14px;
+  }
+  .co .co-chip {
+    min-height: 36px;
+  }
+}
+@media (hover: none) {
+  .co .co-chip:hover,
+  .co .co-send:hover:not(:disabled),
+  .co .co-btn.primary:hover:not(:disabled) {
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .co *,
+  .co *::before,
+  .co *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* SaaS workspace selector + platform shortcut */
+.co-tenant-select{display:block;width:100%;min-width:0;margin-top:5px;padding:6px 26px 6px 8px;border:1px solid var(--co-line,rgba(20,40,50,.12));border-radius:9px;background:var(--co-surface,#fff);color:var(--co-ink,#142b34);font:inherit;font-size:11px;outline:none}
+.co-tenant-select:focus-visible{border-color:var(--co-accent,#2d8a83);box-shadow:0 0 0 3px rgba(45,138,131,.13)}
+.co-tenant-name{display:block;margin-top:3px;color:var(--co-muted,#71818a);font-size:10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.co-platform-link{display:inline-flex;margin-top:5px;color:var(--co-accent,#217d78);font-size:11px;font-weight:700;text-decoration:none}
+.co-platform-link:hover{text-decoration:underline}

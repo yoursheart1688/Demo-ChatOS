@@ -1,0 +1,172 @@
+/* Màn hình nhỏ: máy tính bảng, điện thoại. Server ghép các file trong frontend/chatos/css theo thứ tự tên thành /chatos.css. */
+/* =================================================================
+   Màn hình nhỏ
+   ================================================================= */
+/* dưới 1180px: panel thành ngăn kéo mở bằng tab bên phải */
+@media (max-width: 1179px) {
+  .co-info {
+    position: absolute;
+    z-index: 30;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: min(420px, 96%);
+    box-shadow: -12px 0 32px rgba(20, 60, 110, 0.18);
+    transform: translateX(105%);
+    visibility: hidden;
+    transition:
+      transform 0.25s ease,
+      visibility 0.25s;
+  }
+  .co.info-open .co-info {
+    transform: none;
+    visibility: visible;
+  }
+  .co-info-handle {
+    position: absolute;
+    z-index: 25;
+    top: 50%;
+    right: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    width: 54px;
+    min-height: 184px;
+    padding: 14px 8px;
+    border: 0;
+    border-radius: 16px 0 0 16px;
+    background: linear-gradient(160deg, #ffd166, #ff9f45 60%, #ff8a3d);
+    color: #4a2400;
+    transform: translateY(-50%);
+    box-shadow: -2px 3px 14px rgba(255, 138, 61, 0.4);
+  }
+  .co-info-handle-icon {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 34px;
+    height: 32px;
+  }
+  .co-info-handle-icon svg {
+    display: block;
+    width: 32px;
+    height: 32px;
+  }
+  .co-info-handle-icon .bubble {
+    fill: var(--co-brand);
+  }
+  .co-info-handle-icon .spark {
+    fill: #ffd166;
+  }
+  .co-info-handle-label {
+    writing-mode: vertical-rl;
+    transform: rotate(180deg);
+    color: inherit;
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    line-height: 1;
+  }
+  .co.info-open .co-info-handle {
+    display: none;
+  }
+}
+/* điện thoại: danh sách → đoạn chat */
+@media (max-width: 760px) {
+  .co {
+    grid-template-columns: 1fr;
+    border-radius: 12px;
+  }
+  .co.open .co-side {
+    display: none;
+  }
+  .co:not(.open) .co-main {
+    display: none;
+  }
+  .co-back {
+    display: block;
+  }
+  .co-booking-back {
+    width: auto;
+    height: 38px;
+    padding: 0 12px;
+    border-radius: 0;
+    border-bottom: 1px solid var(--co-line);
+    background: var(--co-surface);
+    color: var(--co-brand-2);
+    font-size: 14px;
+    font-weight: 700;
+    text-align: left;
+  }
+  .co-head {
+    gap: 8px;
+    padding: 8px 10px;
+  }
+  .co-msg {
+    max-width: 88%;
+  }
+  .co:not(.open) .co-info-handle {
+    display: none;
+  }
+  .co-questions-dialog {
+    padding: 18px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .co-row,
+  .co-chip,
+  .co-btn,
+  .co-send {
+    transition:
+      background-color 0.15s ease,
+      border-color 0.15s ease,
+      transform 0.1s ease;
+  }
+  .co-btn:active:not(:disabled),
+  .co-send:active:not(:disabled) {
+    transform: scale(0.97);
+  }
+  .co-msg {
+    animation: co-msg-in 0.18s ease-out both;
+  }
+  @keyframes co-msg-in {
+    from {
+      opacity: 0;
+      transform: translateY(4px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+}
+.co-side::-webkit-scrollbar,
+.co-msgs::-webkit-scrollbar,
+.co-info-form::-webkit-scrollbar {
+  width: 6px;
+}
+.co-side::-webkit-scrollbar-thumb,
+.co-msgs::-webkit-scrollbar-thumb,
+.co-info-form::-webkit-scrollbar-thumb {
+  border-radius: 99px;
+  background: rgba(20, 60, 110, 0.16);
+}
+.co-side::-webkit-scrollbar-thumb:hover,
+.co-msgs::-webkit-scrollbar-thumb:hover,
+.co-info-form::-webkit-scrollbar-thumb:hover {
+  background: rgba(20, 60, 110, 0.28);
+}
+@media (prefers-reduced-motion: reduce) {
+  .co-seg-thumb,
+  .co-info {
+    transition: none;
+  }
+  .co-ai.spinning .co-ai-icon {
+    animation-duration: 2.4s;
+  }
+  .co-rec-dot {
+    animation: none;
+  }
+}

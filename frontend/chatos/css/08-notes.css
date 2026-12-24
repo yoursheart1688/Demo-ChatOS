@@ -1,0 +1,29 @@
+/* Ghi chú (tab Món). Server ghép các file trong frontend/chatos/css theo thứ tự tên thành /chatos.css. */
+/* 📌 ghi chú (tab Món): xanh lá tươi · cam tươi · xanh bầu trời */
+.co {
+  --co-fresh-green: #22b85a;
+  --co-fresh-orange: #ff8a1f;
+  --co-sky: #1fa7f0;
+}
+.co-sec.order .co-notes-field {
+  margin: 12px 0 0;
+  padding: 12px !important;
+  border: 1px solid #ffe0bf;
+  border-left: 4px solid var(--co-fresh-orange);
+  border-radius: 12px;
+  background: #fffaf3;
+}
+.co-sec.order .co-notes-field .co-label {
+  color: #b35400;
+}
+.co-sec.order .co-notes {
+  background: #fff;
+  border-color: #ffe0bf;
+}
+.co-sec.order .co-notes:focus {
+  border-color: var(--co-fresh-orange);
+  box-shadow: 0 0 0 3px rgba(255, 138, 31, 0.18);
+}
+.co .co-tab.on {
+  box-shadow: inset 0 -3px 0 var(--co-sky);
+}

@@ -1,0 +1,72 @@
+/* Biến màu, phông chữ, khung 3 cột của ChatOS. Server ghép các file trong frontend/chatos/css theo thứ tự tên thành /chatos.css. */
+/* ChatOS — hộp thư hợp nhất (Messenger · Instagram · Zalo · Telegram · Web).
+   Một bộ giao diện duy nhất cho 3 phần: danh sách ChatOS · đoạn chat · panel Tích hợp AI.
+   Màu (lấy từ ảnh trời xanh – địa cầu – lá xanh): xanh coban → xanh trời cho thanh trên, xanh trời nhạt / mây trắng cho nền, lá xanh tươi cho nút chính, xanh coban cho liên kết / tin AI. */
+.co {
+  /* thương hiệu */
+  --co-brand: #103b69;
+  --co-brand-2: #1f7194;
+  --co-brand-hover: #0d527e;
+  --co-accent: #328b78;
+  --co-tint: #e2f0f3; /* nền nhạt của màu thương hiệu: được chọn, nhãn */
+  /* chữ */
+  --co-ink: #102e47;
+  --co-sub: #526d82;
+  --co-faint: #8fa1af;
+  /* bề mặt */
+  --co-surface: #ffffff;
+  --co-canvas: #eef5f9;
+  --co-soft: #e4eff5;
+  --co-line: #d4e4ed;
+  --co-line-2: #e0ebf2;
+  /* trạng thái */
+  --co-ai-bg: #e7f1fa;
+  --co-ai-line: #ccdeec;
+  --co-ai-text: #1a5f8c;
+  --co-staff-bg: #d9edf9;
+  --co-staff-line: #a9d3e9;
+  --co-staff-text: #163c59;
+  --co-warn-bg: #fff4e0;
+  --co-warn-text: #8a4b06;
+  --co-ok-bg: #e6f6ed;
+  --co-ok-text: #0b6b38;
+  --co-danger: #a12a2a;
+  --co-danger-bg: #fdeeec;
+  --co-focus: rgba(50, 139, 120, 0.2);
+
+  position: relative;
+  display: grid;
+  grid-template-columns: 340px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  width: min(1500px, 100%);
+  height: 100%; /* app shell cố định: chỉ danh sách và khung tin nhắn cuộn */
+  margin: 0 auto;
+  overflow: hidden;
+  border: 1px solid var(--co-line);
+  border-radius: 18px;
+  background: var(--co-surface);
+  box-shadow: 0 14px 36px rgba(20, 60, 110, 0.08);
+  color: var(--co-ink);
+  font:
+    15px/1.45 'Be Vietnam Pro',
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    sans-serif;
+}
+.co *,
+.co *::before,
+.co *::after {
+  box-sizing: border-box;
+}
+.co button {
+  font: inherit;
+  cursor: pointer;
+}
+.co :focus-visible {
+  outline: 2px solid var(--co-brand-2);
+  outline-offset: 2px;
+}
+.co [hidden] {
+  display: none !important;
+}

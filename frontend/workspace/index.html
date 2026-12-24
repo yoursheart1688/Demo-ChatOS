@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#101b2c">
+  <title>Workspace · ChatOS</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/workspace.css">
+</head>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <a class="brand" href="/"><span class="brand-mark">C</span><span>ChatOS <small>WORKSPACE</small></span></a>
+      <div class="top-actions"><a class="back-link" href="/">← Hộp thư</a><button id="logout" class="button button-ghost">Đăng xuất</button></div>
+    </header>
+    <main class="main">
+      <section class="hero">
+        <div><span class="eyebrow">BUSINESS CONTROL CENTER</span><h1 id="org-name">Workspace của bạn</h1><p id="shop-name">Đang tải thông tin doanh nghiệp…</p></div>
+        <div class="hero-status"><span class="status-dot"></span><span id="plan-status">Đang tải gói dịch vụ</span></div>
+      </section>
+      <div id="notice" class="notice" hidden></div>
+      <section class="stats" aria-label="Tổng quan gói dịch vụ">
+        <article class="stat"><span>Gói hiện tại</span><strong id="plan-name">—</strong><small id="plan-price">—</small></article>
+        <article class="stat"><span>Thành viên</span><strong id="member-count">—</strong><small id="seat-limit">—</small></article>
+        <article class="stat"><span>Chi nhánh</span><strong id="branch-count">—</strong><small id="branch-limit">—</small></article>
+        <article class="stat"><span>Tin nhắn tháng này</span><strong id="message-usage">—</strong><small id="message-limit">—</small></article>
+      </section>
+      <nav class="tabs" aria-label="Workspace sections">
+        <button class="tab active" data-tab="overview">Tổng quan</button>
+        <button class="tab" data-tab="team">Nhân sự</button>
+        <button class="tab" data-tab="channels">Kết nối kênh</button>
+        <button class="tab" data-tab="settings">Cửa hàng</button>
+      </nav>
+      <section class="panel active" id="panel-overview">
+        <div class="section-head"><div><span class="eyebrow">SUBSCRIPTION</span><h2>Gói & mức sử dụng</h2></div><span class="soft-tag" id="trial-label">—</span></div>
+        <div class="usage-grid">
+          <div class="usage-card"><div class="usage-top"><span>Tin nhắn đến</span><strong id="usage-inbound">0 / 0</strong></div><div class="meter"><i id="meter-inbound"></i></div><small>Đếm theo tháng dương lịch</small></div>
+          <div class="usage-card"><div class="usage-top"><span>Lượt AI</span><strong id="usage-ai">0 / 0</strong></div><div class="meter"><i id="meter-ai"></i></div><small>Mỗi lượt gọi AI được tính vào hạn mức</small></div>
+          <div class="usage-card"><div class="usage-top"><span>Kênh đã kết nối</span><strong id="usage-channels">0 / 0</strong></div><div class="meter"><i id="meter-channels"></i></div><small>Messenger, Instagram và Zalo OA</small></div>
+        </div>
+        <section id="ai-budget-card" class="form-card ai-budget-card" hidden>
+          <div class="form-title"><strong>Ngân sách chi phí AI</strong><span>Ngân sách dùng chung toàn doanh nghiệp · USD / tháng</span></div>
+          <div class="ai-cost-line"><span>Chi phí ước tính tháng này</span><strong id="ai-spend">$0.00</strong></div>
+          <p id="ai-spend-detail" class="field-help">Đang tải thống kê chi phí AI…</p>
+          <form id="ai-budget-form">
+            <div class="form-row">
+              <label>Giới hạn chi phí (USD / tháng)<input name="monthly_limit_usd" type="number" min="0.01" max="1000000" step="0.01" placeholder="Để trống nếu không đặt trần"></label>
+              <label class="check-label"><input name="hard_limit" type="checkbox"> Chặn gọi AI khi chạm trần</label>
+            </div>
+            <p class="field-help">Chế độ chặn cứng yêu cầu cấu hình AI_MAX_REQUEST_COST_USD (mức dự trữ cho mỗi lần gọi model). Một câu trả lời AI có thể gọi model tối đa 5 vòng khi dùng công cụ, nên hệ thống dự trữ tối đa 5 lần mức này; dịch và phiên âm dự trữ 1 lần. Chi phí chưa có bảng giá sẽ được giữ ở trạng thái chưa xác định, không tự coi là 0 USD.</p>
+            <button type="submit" class="button button-primary">Lưu ngân sách AI</button>
+          </form>
+        </section>
+        <div class="section-head branch-heading"><div><span class="eyebrow">LOCATIONS</span><h2>Chi nhánh</h2></div><button class="button button-primary" data-jump="settings">+ Thêm chi nhánh</button></div>
+        <div id="branches" class="branch-list"></div>
+        <div class="note-card"><strong>Thanh toán & nâng cấp</strong><p>Gói hiện tại và usage đã được theo dõi. Kết nối cổng thanh toán thuê bao (PayOS/VNPay/Stripe) sẽ được bật sau khi cấu hình merchant credentials và webhook đối soát. Các thao tác đổi gói hiện do Platform Admin thực hiện.</p></div>
+      </section>
+      <section class="panel" id="panel-team">
+        <div class="section-head"><div><span class="eyebrow">ACCESS CONTROL</span><h2>Nhân sự & lời mời</h2><p>Không có đăng ký công khai. Mỗi nhân viên chỉ tham gia bằng lời mời có thời hạn.</p></div></div>
+        <form id="invite-form" class="form-card">
+          <div class="form-title"><strong>Mời thành viên mới</strong><span>Link chỉ hiển thị một lần</span></div>
+          <div class="form-row"><label>Email nhân viên<input name="email" type="email" maxlength="254" placeholder="nhanvien@nhahang.vn" required></label><label>Vai trò<select name="role"><option value="agent">Nhân viên</option><option value="manager">Quản lý</option><option value="admin">Quản trị doanh nghiệp</option><option value="viewer">Chỉ xem</option></select></label></div>
+          <label>Chi nhánh được truy cập<select id="invite-properties" name="property_ids" multiple size="3" aria-describedby="invite-property-help"></select></label>
+          <p id="invite-property-help" class="field-help">Giữ Ctrl/Cmd để chọn nhiều chi nhánh. Quản trị doanh nghiệp có quyền trên toàn bộ chi nhánh.</p>
+          <button type="submit" class="button button-primary">Tạo lời mời</button>
+          <div id="invite-result" class="invite-result" hidden><label>Liên kết tham gia<input id="invite-url" readonly></label><button id="copy-invite" class="button button-dark" type="button">Sao chép</button></div>
+        </form>
+        <div class="table-wrap"><table><thead><tr><th>Thành viên</th><th>Vai trò</th><th>Trạng thái</th><th>Chi nhánh</th><th>Thao tác</th></tr></thead><tbody id="members-body"><tr><td colspan="4">Đang tải…</td></tr></tbody></table></div>
+      </section>
+      <section class="panel" id="panel-channels">
+        <div class="section-head"><div><span class="eyebrow">OMNICHANNEL</span><h2>Kết nối kênh chăm sóc khách</h2><p>Thông tin xác thực được mã hóa AES-256-GCM trước khi lưu. Không nhập token demo hoặc token hết hạn.</p></div></div>
+        <div id="channel-list" class="channel-list"></div>
+        <form id="channel-form" class="form-card">
+          <div class="form-title"><strong>Thêm tài khoản kênh</strong><span>Website Widget dùng API key riêng ở mục Cửa hàng</span></div>
+          <div class="form-row"><label>Nền tảng<select name="channel"><option value="messenger">Facebook Messenger</option><option value="instagram">Instagram</option><option value="zalo">Zalo OA</option></select></label><label>ID Page / OA<input name="external_account_id" maxlength="160" required></label></div>
+          <label>Tên hiển thị<input name="display_name" maxlength="160" placeholder="Fanpage Nhà hàng" required></label>
+          <label>Access token<input name="access_token" type="password" autocomplete="off" required></label>
+          <div class="form-row"><label>App secret<input name="app_secret" type="password" autocomplete="off" required></label><label>Verify token<input name="verify_token" type="password" autocomplete="off"></label><label>Zalo App ID<input name="app_id" inputmode="numeric" pattern="[0-9]{1,32}" maxlength="32"></label></div>
+          <p class="field-help">Messenger/Instagram cần Verify token để xác nhận webhook. Zalo OA cần App ID và xác minh chữ ký bằng App secret; khi đổi sang Zalo phải nhập App ID. Cấu hình callback URL theo tài liệu tích hợp kênh.</p>
+          <button type="submit" class="button button-primary">Lưu kết nối</button>
+        </form>
+      </section>
+      <section class="panel" id="panel-settings">
+        <div class="section-head"><div><span class="eyebrow">STORE PROFILE</span><h2>Thông tin cửa hàng & website widget</h2><p>Cấu hình này áp dụng cho chi nhánh đang được chọn trong ChatOS.</p></div></div>
+        <form id="settings-form" class="form-card">
+          <div class="form-title"><strong>Thông tin chi nhánh đang chọn</strong><span>Thiết lập theo từng địa điểm</span></div>
+          <div class="form-row"><label>Tên cửa hàng<input name="name" maxlength="120" required></label><label>Địa chỉ<input name="address" maxlength="240" required></label></div>
+          <div class="form-row"><label>Giờ mở cửa<input name="open_time" type="time" required></label><label>Giờ đóng cửa<input name="close_time" type="time" required></label><label>Phí giao hàng (VND)<input name="delivery_fee" type="number" min="0" max="10000000" step="1000" required></label></div>
+          <label>Website được phép nhúng Chat Widget<textarea name="allowed_origins" rows="3" placeholder="https://example.com&#10;https://www.example.com"></textarea></label>
+          <p class="field-help">Mỗi dòng một origin HTTPS chính xác (không thêm đường dẫn). Chỉ Owner/Admin được thay đổi; để trống sẽ chặn widget trên trình duyệt khi chạy production.</p>
+          <button type="submit" class="button button-primary">Lưu thông tin</button>
+        </form>
+        <form id="branch-form" class="form-card">
+          <div class="form-title"><strong>Thêm chi nhánh</strong><span>Áp dụng giới hạn theo gói</span></div>
+          <div class="form-row"><label>Tên chi nhánh<input name="name" maxlength="120" placeholder="Chi nhánh Quận 1" required></label><label>Mã URL (slug)<input name="slug" maxlength="63" pattern="[a-z0-9][a-z0-9-]{1,62}" placeholder="chi-nhanh-quan-1" required></label></div>
+          <label>Địa chỉ<input name="address" maxlength="240" placeholder="Số nhà, đường, phường, quận, tỉnh/thành" required></label>
+          <button type="submit" class="button button-primary">Tạo chi nhánh mới</button>
+          <p class="field-help">Sau khi tạo, hệ thống sẽ chuyển phiên làm việc sang chi nhánh mới.</p>
+        </form>
+        <div class="form-card"><div class="form-title"><strong>Website Chat Widget</strong><span>Nhúng hộp chat lên website của cửa hàng</span></div><label>Public API key<input id="public-key" readonly></label><label>Mã nhúng<input id="embed-code" readonly></label><button id="copy-embed" class="button button-dark" type="button">Sao chép mã nhúng</button><p class="field-help">Public key chỉ dùng để định danh widget, không phải khóa đăng nhập nhân viên. Không đưa access token của Meta/Zalo vào trình duyệt.</p></div>
+      </section>
+      <footer class="footer"><span>ChatOS Workspace</span><span>Business operations · Secure by design</span></footer>
+    </main>
+  </div>
+  <script src="/workspace.js" defer></script>
+</body>
+</html>
