@@ -1,0 +1,47 @@
+{
+  "name": "hostia-phase1",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "tsx watch backend/src/server.ts",
+    "start": "tsx backend/src/server.ts --production",
+    "build:widget": "vite build",
+    "test": "vitest run --no-file-parallelism --maxWorkers=1 --minWorkers=1",
+    "typecheck": "tsc --noEmit",
+    "format": "prettier --write backend frontend vite.config.ts",
+    "format:check": "prettier --check backend frontend vite.config.ts",
+    "ci": "npm run typecheck && npm test && npm run check:frontend && npm run check:architecture && npm run check:saas:contract && npm run build:widget",
+    "check:frontend": "node scripts/check-frontend-syntax.mjs",
+    "worker": "tsx backend/src/worker.ts",
+    "admin:create": "tsx backend/src/cli/create-platform-admin.ts",
+    "admin:encrypt-channel-credentials": "tsx backend/src/cli/encrypt-channel-credentials.ts",
+    "check:architecture": "node scripts/check-architecture.mjs",
+    "check:saas:contract": "node scripts/check-saas-contract.mjs"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.14.0",
+    "@electric-sql/pglite": "^0.3.14",
+    "@fastify/cors": "^10.0.2",
+    "@fastify/static": "^11.0.0",
+    "@google/genai": "^3.6.1",
+    "@payos/node": "^2.0.0",
+    "fastify": "^5.2.1",
+    "openai": "^7.65.0",
+    "pg": "^8.13.3",
+    "qrcode": "^1.5.4",
+    "tsx": "^4.23.16"
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.4",
+    "@types/pg": "^8.11.11",
+    "@types/qrcode": "^1.5.5",
+    "prettier": "^3.10.3",
+    "typescript": "^5.7.3",
+    "vite": "^6.1.0",
+    "vitest": "^3.0.5"
+  }
+}

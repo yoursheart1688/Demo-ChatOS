@@ -1,0 +1,43 @@
+{
+  "manifestVersion": 2,
+  "id": "codex-sky",
+  "name": "Claude & Codex Sky",
+  "version": "0.2.0",
+  "description": "Trời đêm pixel cho Claude, trời sáng pixel cho Codex; làm xong thì tan biến rồi ăn mừng bằng pháo bông và hoa.",
+  "engines": {
+    "orca": ">=1.4.246"
+  },
+  "execution": "sandboxed-ui",
+  "pluginApi": 1,
+  "contributes": {
+    "panels": [
+      {
+        "id": "sky",
+        "title": "Claude · Trời đêm",
+        "icon": "star",
+        "entry": "panel/index.html"
+      },
+      {
+        "id": "day",
+        "title": "Codex · Trời sáng",
+        "icon": "cloud",
+        "entry": "panel/codex.html"
+      }
+    ],
+    "terminalThemes": [
+      {
+        "id": "pixel-night",
+        "title": "Pixel Night",
+        "path": "terminal/pixel-night.json"
+      }
+    ]
+  },
+  "capabilities": [
+    {
+      "kind": "workspace:read"
+    },
+    {
+      "kind": "agent:read"
+    }
+  ]
+}

@@ -1,0 +1,2119 @@
+openapi: 3.1.0
+info:
+  title: ChatOS API
+  version: 1.0.0
+  summary: Hộp thư chung có trợ lý AI cho quán ăn (Messenger, Instagram, Zalo, chat website).
+  description: |
+    API contract của ChatOS, đối chiếu từ mã nguồn backend (24/12/2026).
+
+    **Xác thực**
+    - Widget chat của khách: header `x-hostia-key` (mã công khai của quán).
+    - Hộp thư nhân viên (`/api/v1/inbox/*`): header `x-staff-token` lấy từ `POST /api/v1/auth/login`; demo bypass local chỉ bật rõ ràng bằng `CHATOS_DEV_BYPASS=1`.
+    - Webhook Meta / Zalo: chữ ký của nền tảng.
+
+    **Quy ước**: JSON; tiền là số nguyên đồng (VND); giờ là ISO 8601; ngày `YYYY-MM-DD`, giờ `HH:MM` theo giờ Việt Nam.
+    Mọi lỗi trả về `{ "error": "..." }`.
+servers:
+  - url: https://yourshearth.onrender.com
+    description: Web thật
+  - url: http://localhost:3000
+    description: Chạy trên máy (npm run dev)
+tags:
+  - name: Hệ thống
+  - name: Đăng nhập
+  - name: Widget khách
+  - name: Cuộc chat
+  - name: Tin nhắn
+  - name: Chuyển AI / nhân viên
+  - name: Tích hợp AI & hồ sơ khách
+  - name: Mẫu trả lời nhanh
+  - name: Câu hỏi AI chưa biết
+  - name: Realtime
+  - name: Quán & thực đơn
+  - name: Đơn món
+  - name: Bản đồ giao hàng
+  - name: Đặt bàn
+  - name: Webhook
+  - name: Chạy thử
+  - name: Tenant & Workspace
+  - name: Lời mời
+  - name: Platform Admin
+  - name: Billing SaaS
+security:
+  - staffToken: []
+
+paths:
+  /health:
+    get:
+      tags: [Hệ thống]
+      operationId: getHealth
+      summary: Kiểm tra ứng dụng và kết nối database
+      security: []
+      responses:
+        '200':
+          description: Database sẵn sàng
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: { type: string, const: ok }
+        '503':
+          description: Database chưa sẵn sàng
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: { type: string, const: unavailable }
+
+  /robots.txt:
+    get:
+      tags: [Hệ thống]
+      operationId: getRobots
+      summary: Quy tắc crawler
+      security: []
+      responses:
+        '200':
+          description: Robots directives
+          content:
+            text/plain:
+              schema: { type: string }
+
+  /sitemap.xml:
+    get:
+      tags: [Hệ thống]
+      operationId: getSitemap
+      summary: Sitemap XML của trang gốc
+      security: []
+      responses:
+        '200':
+          description: Sitemap XML
+          content:
+            application/xml:
+              schema: { type: string }
+
+  /version:
+    get:
+      tags: [Hệ thống]
+      operationId: getVersion
+      summary: Bản đang chạy và tình trạng AI
+      security: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [commit, ai]
+                properties:
+                  commit: { type: string, examples: ['26b26ef'], description: '7 ký tự đầu của commit, hoặc "local"' }
+                  ai: { type: string, enum: [gemini, none], description: '"none" = chưa có khoá AI' }
+                  last_error: { type: [string, 'null'] }
+                  last_ok: { type: [string, 'null'], format: date-time }
+
+  /api/v1/auth/login:
+    post:
+      tags: [Đăng nhập]
+      operationId: login
+      summary: Nhân viên đăng nhập bằng username + mật khẩu
+      description: 'Trả mã phiên (hạn 30 ngày); gửi mã này trong header x-staff-token cho mọi API hộp thư. Tài khoản do quản trị viên cấp, không có đăng ký công khai. Giới hạn 10 lần / 15 phút mỗi IP, 5 lần / 15 phút mỗi username.'
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username: { type: string, minLength: 1, maxLength: 80 }
+                password: { type: string, format: password, maxLength: 1024 }
+      responses:
+        '200':
+          description: Đăng nhập thành công
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  token: { type: string }
+                  user: { $ref: '#/components/schemas/StaffUser' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
+  /api/v1/auth/me:
+    get:
+      tags: [Đăng nhập]
+      operationId: me
+      summary: Tài khoản đang đăng nhập
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user: { $ref: '#/components/schemas/StaffUser' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /api/v1/auth/logout:
+    post:
+      tags: [Đăng nhập]
+      operationId: logout
+      summary: Đăng xuất (huỷ mã phiên)
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean, const: true }
+
+  /api/v1/widget/config:
+    get:
+      tags: [Widget khách]
+      operationId: getWidgetConfig
+      summary: Thông tin quán cho widget
+      security: [{ widgetKey: [] }]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  property:
+                    type: object
+                    properties:
+                      id: { type: string, format: uuid }
+                      name: { type: string }
+                      slug: { type: string }
+                      address: { type: string }
+                      currency: { type: string, examples: [VND] }
+                      check_in_time: { type: [string, 'null'] }
+                      check_out_time: { type: [string, 'null'] }
+                      palette:
+                        type: object
+                        properties:
+                          primary: { type: string }
+                          accent: { type: string }
+                          background: { type: string }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /api/v1/chat/message:
+    post:
+      tags: [Widget khách]
+      operationId: sendGuestMessage
+      summary: Khách gửi một tin; AI trả lời ngay trong phản hồi
+      description: Giới hạn 30 tin/phút mỗi khách và 120 tin/phút mỗi IP.
+      security: [{ widgetKey: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [external_user_id, message]
+              properties:
+                external_user_id: { type: string, description: Mã phiên khách do widget tạo }
+                message: { type: string, examples: ['tối nay 7h còn bàn 2 ng ko'] }
+                guest_name: { type: [string, 'null'] }
+                external_message_id: { type: [string, 'null'], description: Chống gửi trùng }
+      responses:
+        '200':
+          description: Đã nhận tin (kèm câu trả lời AI nếu có)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  conversation_id: { type: string, format: uuid }
+                  message:
+                    type: object
+                    properties:
+                      role: { type: string, enum: [ai, guest] }
+                      content: { type: string }
+                  inbound_message: { $ref: '#/components/schemas/Message' }
+                  ai_reply:
+                    oneOf:
+                      - $ref: '#/components/schemas/Message'
+                      - type: 'null'
+                  action: { type: [string, 'null'] }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
+  /api/v1/chat/messages:
+    get:
+      tags: [Widget khách]
+      operationId: pollGuestMessages
+      summary: Widget lấy tin mới từ quán
+      security: [{ widgetKey: [] }]
+      parameters:
+        - { name: conversation_id, in: query, required: true, schema: { type: string, format: uuid } }
+        - { name: external_user_id, in: query, required: true, schema: { type: string } }
+        - { name: after, in: query, description: Id tin cuối đã có, schema: { type: integer, default: 0 } }
+        - { name: changed_after, in: query, description: Lấy thêm tin cũ vừa bị sửa / thu hồi / thả cảm xúc sau mốc này (kể cả tin của khách), schema: { type: string, format: date-time } }
+      responses:
+        '200':
+          description: Tối đa 50 tin quán gửi
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id: { type: integer }
+                    role: { type: string, enum: [guest, ai, staff] }
+                    content: { type: string }
+                    attachments: { type: array, items: { type: object } }
+                    created_at: { type: string, format: date-time }
+                    recalled_at: { type: [string, 'null'], format: date-time }
+                    edited_at: { type: [string, 'null'], format: date-time }
+                    reaction: { type: [string, 'null'], description: Cảm xúc quán thả }
+                    guest_reaction: { type: [string, 'null'], description: Cảm xúc khách thả }
+                    changed_at: { type: [string, 'null'], format: date-time }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/chat/messages/{messageId}/reaction:
+    parameters: [{ $ref: '#/components/parameters/MessageId' }]
+    post:
+      tags: [Widget khách]
+      operationId: guestReactMessage
+      summary: Khách thả / bỏ cảm xúc trên khung chat web (chỉ tin trong cuộc chat của mình)
+      security: [{ widgetKey: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [conversation_id, external_user_id]
+              properties:
+                conversation_id: { type: string, format: uuid }
+                external_user_id: { type: string }
+                emoji: { type: [string, 'null'], enum: ['❤️', '😆', '😮', '😢', '😠', '👍', null] }
+      responses:
+        '200':
+          description: Cảm xúc sau khi thả
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: { type: integer }
+                  reaction: { type: [string, 'null'] }
+                  guest_reaction: { type: [string, 'null'] }
+        '400': { description: Cảm xúc không hợp lệ }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: Tin đã thu hồi }
+        '429': { description: Bấm quá nhanh }
+
+  /api/v1/inbox/conversations:
+    get:
+      tags: [Cuộc chat]
+      operationId: listConversations
+      summary: Danh sách cuộc chat (mới nhất trước, tối đa 50)
+      parameters:
+        - { name: channel, in: query, schema: { type: string, enum: [all, messenger, instagram, zalo, web] } }
+        - { name: status, in: query, schema: { type: string, enum: [ai, human] } }
+        - { name: q, in: query, description: 'Tìm theo tên, SĐT, nội dung', schema: { type: string } }
+        - { name: cursor, in: query, description: last_message_at của dòng cuối trang trước, schema: { type: string, format: date-time } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/Conversation' } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /api/v1/inbox/conversations/{id}:
+    parameters: [{ $ref: '#/components/parameters/ConversationId' }]
+    delete:
+      tags: [Cuộc chat]
+      operationId: deleteConversation
+      summary: Xoá cuộc chat
+      responses:
+        '200':
+          description: Đã xoá
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deleted: { type: boolean, const: true }
+                  id: { type: string, format: uuid }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/inbox/conversations/{id}/read:
+    parameters: [{ $ref: '#/components/parameters/ConversationId' }]
+    post:
+      tags: [Cuộc chat]
+      operationId: markRead
+      summary: Đánh dấu đã đọc
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: { type: string, format: uuid }
+                  unread_count: { type: integer, const: 0 }
+                  last_read_at: { type: string, format: date-time }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/inbox/conversations/{id}/pin:
+    parameters: [{ $ref: '#/components/parameters/ConversationId' }]
+    post:
+      tags: [Cuộc chat]
+      operationId: pinConversation
+      summary: Ghim / bỏ ghim
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [pinned]
+              properties:
+                pinned: { type: boolean }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: { type: string, format: uuid }
+                  is_pinned: { type: boolean }
+                  last_message_at: { type: [string, 'null'], format: date-time }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/inbox/conversations/{id}/translate:
+    parameters: [{ $ref: '#/components/parameters/ConversationId' }]
+    post:
+      tags: [Cuộc chat]
+      operationId: translateReply
+      summary: Dịch câu nhân viên định gửi
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text, language]
+              properties:
+                text: { type: string }
+                language: { type: string, enum: [en, ko, zh, ja] }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  translation: { type: string }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '502': { $ref: '#/components/responses/BadGateway' }
+
+  /api/v1/inbox/conversations/{id}/messages:
+    parameters: [{ $ref: '#/components/parameters/ConversationId' }]
+    get:
+      tags: [Tin nhắn]
+      operationId: listMessages
+      summary: Tin nhắn của cuộc chat (cũ → mới)
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+        - { name: before, in: query, description: Tải tin cũ hơn mốc này, schema: { type: string, format: date-time } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/Message' } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [Tin nhắn]
+      operationId: sendStaffMessage
+      summary: Nhân viên tạo tin outbound để worker gửi cho khách
+      description: API lưu tin và durable job trước khi trả về. Client phải gửi Idempotency-Key cố định cho retries của cùng một thao tác; status ban đầu thường là queued, không đồng nghĩa provider đã giao.
+      parameters:
+        - { name: Idempotency-Key, in: header, required: false, schema: { type: string, minLength: 8, maxLength: 180 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text]
+              properties:
+                text: { type: string }
+                reply_to: { type: integer, description: Id tin được trả lời }
+      responses:
+        '201':
+          description: Đã gửi
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Message' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '502':
+          description: Kênh từ chối; tin vẫn được lưu với delivery_status = failed
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Message' }
+
+  /api/v1/inbox/conversations/{id}/attachments:
+    parameters: [{ $ref: '#/components/parameters/ConversationId' }]
+    post:
+      tags: [Tin nhắn]
+      operationId: sendAttachment
+      summary: Gửi ảnh / tệp (body là dữ liệu tệp thô, tối đa 20 MB)
+      parameters:
+        - { name: filename, in: query, schema: { type: string } }
+        - { name: caption, in: query, schema: { type: string, maxLength: 2000 } }
+        - { name: Idempotency-Key, in: header, required: false, schema: { type: string, minLength: 8, maxLength: 180 } }
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: { type: string, format: binary }
+          image/*:
+            schema: { type: string, format: binary }
+      responses:
+        '201':
+          description: Đã gửi
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Message' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '413': { $ref: '#/components/responses/TooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMedia' }
+        '502':
+          description: Kênh từ chối
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Message' }
+
+  /api/v1/inbox/media/{token}:
+    parameters:
+      - name: token
+        in: path
+        required: true
+        schema: { type: string, pattern: '^[A-Za-z0-9_-]{43}$' }
+    delete:
+      tags: [Tin nhắn]
+      operationId: revokeMediaUrl
+      summary: Thu hồi URL bearer của tệp media
+      description: Chỉ owner/admin/manager của chi nhánh chứa tệp được phép thu hồi.
+      responses:
+        '200': { description: Đã thu hồi URL media }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { description: Không đủ quyền }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/inbox/messages/{messageId}:
+    parameters: [{ $ref: '#/components/parameters/MessageId' }]
+    patch:
+      tags: [Tin nhắn]
+      operationId: editMessage
+      summary: Sửa nội dung tin đã gửi
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text]
+              properties:
+                text: { type: string }
+      responses:
+        '200':
+          description: Tin đã sửa
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Message' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [Tin nhắn]
+      operationId: hideMessage
+      summary: Ẩn tin phía nhân viên (khách vẫn thấy)
+      responses:
+        '200': { description: Đã ẩn }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/inbox/messages/{messageId}/reconcile:
+    parameters: [{ $ref: '#/components/parameters/MessageId' }]
+    post:
+      tags: [Tin nhắn]
+      operationId: reconcileOutboundMessage
+      summary: Đối soát tin outbound có trạng thái chưa xác định
+      description: Chỉ owner/admin/manager được dùng. Endpoint chỉ cập nhật trạng thái sau khi kiểm tra trực tiếp trên kênh; tuyệt đối không gửi lại tin nhắn.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [resolution]
+              properties:
+                resolution: { type: string, enum: [sent, not_sent] }
+                provider_message_id: { type: string, maxLength: 255, description: ID nhà cung cấp nếu đã xác nhận tin gửi thành công }
+      responses:
+        '200': { description: Đã ghi nhận kết quả đối soát }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { description: Không đủ quyền đối soát }
+        '409': { description: Tin không ở trạng thái unknown hoặc đã được đối soát }
+
+  /api/v1/inbox/messages/{messageId}/recall:
+    parameters: [{ $ref: '#/components/parameters/MessageId' }]
+    post:
+      tags: [Tin nhắn]
+      operationId: recallMessage
+      summary: Thu hồi tin (khách cũng không thấy nữa)
+      responses:
+        '200': { description: Đã thu hồi }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/inbox/messages/{messageId}/reaction:
+    parameters: [{ $ref: '#/components/parameters/MessageId' }]
+    put:
+      tags: [Tin nhắn]
+      operationId: reactMessage
+      summary: Thả cảm xúc cho tin (như Messenger); emoji null để bỏ
+      description: Mỗi tin một cảm xúc của quán, tự gửi sang Messenger / Instagram / Zalo của khách. Kênh báo lỗi thì vẫn lưu và trả thêm channel_error.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [emoji]
+              properties:
+                emoji: { type: [string, 'null'], enum: ['❤️', '😆', '😮', '😢', '😠', '👍', null] }
+      responses:
+        '200':
+          description: Tin sau khi thả cảm xúc
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Message' }
+        '400': { description: Cảm xúc không hợp lệ }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: Tin đã thu hồi }
+
+  /api/v1/inbox/conversations/{id}/handoff:
+    parameters: [{ $ref: '#/components/parameters/ConversationId' }]
+    get:
+      tags: [Chuyển AI / nhân viên]
+      operationId: getHandoff
+      summary: Ai đang giữ cuộc chat
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Handoff' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [Chuyển AI / nhân viên]
+      operationId: setHandoff
+      summary: Chuyển cho nhân viên, hoặc giao lại cho AI
+      description: |
+        `to: staff` → AI ngừng trả lời; có `reason` thì bật cờ "Cần nhân viên".
+        `to: ai` → AI trả lời lại; nếu tin cuối là của khách, AI trả lời tin đó ngay (chạy nền).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [to]
+              properties:
+                to: { type: string, enum: [staff, ai] }
+                reason: { type: string, maxLength: 200 }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Handoff' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/inbox/conversations/{id}/takeover:
+    parameters: [{ $ref: '#/components/parameters/ConversationId' }]
+    post:
+      tags: [Chuyển AI / nhân viên]
+      operationId: takeover
+      summary: Lối cũ, bằng handoff to=staff
+      deprecated: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Handoff' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/inbox/conversations/{id}/release:
+    parameters: [{ $ref: '#/components/parameters/ConversationId' }]
+    post:
+      tags: [Chuyển AI / nhân viên]
+      operationId: release
+      summary: Lối cũ, bằng handoff to=ai
+      deprecated: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Handoff' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/inbox/conversations/{id}/analyze:
+    parameters: [{ $ref: '#/components/parameters/ConversationId' }]
+    post:
+      tags: [Tích hợp AI & hồ sơ khách]
+      operationId: integrateConversation
+      summary: Nút "✦ Tích hợp" - AI đọc chat, tóm tắt, điền hồ sơ và giỏ món
+      description: Không tự lên đơn, gửi QR hay đặt shipper.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  summary:
+                    oneOf:
+                      - $ref: '#/components/schemas/Summary'
+                      - type: 'null'
+                  profile:
+                    oneOf:
+                      - $ref: '#/components/schemas/Profile'
+                      - type: 'null'
+                  cart: { type: array, items: { $ref: '#/components/schemas/CartItem' } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/inbox/conversations/{id}/summary:
+    parameters: [{ $ref: '#/components/parameters/ConversationId' }]
+    get:
+      tags: [Tích hợp AI & hồ sơ khách]
+      operationId: getSummary
+      summary: Tóm tắt AI gần nhất
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Summary' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/inbox/conversations/{id}/suggest:
+    parameters: [{ $ref: '#/components/parameters/ConversationId' }]
+    get:
+      tags: [Tích hợp AI & hồ sơ khách]
+      operationId: getSuggestions
+      summary: Gợi ý và tóm tắt
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  suggestions: { type: array, items: {} }
+                  summary:
+                    oneOf:
+                      - $ref: '#/components/schemas/Summary'
+                      - type: 'null'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/inbox/conversations/{id}/profile:
+    parameters: [{ $ref: '#/components/parameters/ConversationId' }]
+    get:
+      tags: [Tích hợp AI & hồ sơ khách]
+      operationId: getProfile
+      summary: Hồ sơ khách
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Profile' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [Tích hợp AI & hồ sơ khách]
+      operationId: saveProfile
+      summary: Lưu hồ sơ khách (gửi trường nào sửa trường đó)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                full_name: { type: string }
+                phone: { type: string, examples: ['+84912345678'] }
+                country: { type: string, pattern: '^[A-Za-z]{2}$', examples: [VN] }
+                address: { type: string }
+                notes: { type: string, description: 'Ghi chú nội bộ (ít cay, dị ứng...)' }
+      responses:
+        '200':
+          description: Hồ sơ sau khi lưu
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Profile' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/inbox/quick-replies:
+    get:
+      tags: [Mẫu trả lời nhanh]
+      operationId: listQuickReplies
+      summary: Danh sách câu mẫu
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/QuickReply' } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    post:
+      tags: [Mẫu trả lời nhanh]
+      operationId: createQuickReply
+      summary: Tạo câu mẫu
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text]
+              properties:
+                title: { type: string, maxLength: 80, description: 'Bỏ trống thì lấy 40 ký tự đầu của text' }
+                text: { type: string, maxLength: 2000 }
+      responses:
+        '201':
+          description: Đã tạo
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/QuickReply' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /api/v1/inbox/quick-replies/{quickReplyId}:
+    parameters:
+      - { name: quickReplyId, in: path, required: true, schema: { type: integer } }
+    delete:
+      tags: [Mẫu trả lời nhanh]
+      operationId: deleteQuickReply
+      summary: Xoá câu mẫu
+      responses:
+        '200':
+          description: Đã xoá
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deleted: { type: boolean, const: true }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/inbox/open-questions:
+    get:
+      tags: [Câu hỏi AI chưa biết]
+      operationId: listOpenQuestions
+      summary: Câu khách hỏi mà AI chưa trả lời được
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/OpenQuestion' } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /api/v1/inbox/open-questions/{questionId}/answer:
+    parameters:
+      - { name: questionId, in: path, required: true, schema: { type: integer } }
+    post:
+      tags: [Câu hỏi AI chưa biết]
+      operationId: answerOpenQuestion
+      summary: Chủ quán trả lời; AI học luôn, các câu cùng chủ đề cũng được đóng
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [answer]
+              properties:
+                answer: { type: string }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/OpenQuestion'
+                  - type: object
+                    properties:
+                      closed: { type: array, items: { $ref: '#/components/schemas/OpenQuestion' } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/inbox/open-questions/{questionId}/send:
+    parameters:
+      - { name: questionId, in: path, required: true, schema: { type: integer } }
+    post:
+      tags: [Câu hỏi AI chưa biết]
+      operationId: sendOpenQuestionAnswer
+      summary: Gửi câu trả lời cho khách (chỉ khi nhân viên bấm)
+      responses:
+        '201':
+          description: Đã gửi
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Message' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '502':
+          description: Kênh từ chối
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Message' }
+
+  /api/v1/inbox/stream:
+    get:
+      tags: [Realtime]
+      operationId: streamEvents
+      summary: Server-Sent Events cho hộp thư
+      description: |
+        Giữ kết nối mở; mỗi 25 giây có dòng `: heartbeat`.
+        Sự kiện: `message.created`, `conversation.updated`, `conversation.deleted`.
+        ```
+        event: message.created
+        data: {"id":5,"conversation_id":"...","role":"guest","content":"..."}
+        ```
+      responses:
+        '200':
+          description: Luồng sự kiện
+          content:
+            text/event-stream:
+              schema: { type: string }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /api/v1/inbox/menu:
+    get:
+      tags: [Quán & thực đơn]
+      operationId: getMenu
+      summary: Thực đơn
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/MenuItem' } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /api/v1/inbox/shop:
+    get:
+      tags: [Quán & thực đơn]
+      operationId: getShop
+      summary: Thông tin quán (điểm lấy hàng, giờ mở cửa, bảng giá ship)
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  name: { type: string }
+                  address: { type: string }
+                  open_time: { type: string, examples: ['07:00'] }
+                  close_time: { type: string, examples: ['22:00'] }
+                  delivery_fee: { type: integer }
+                  ship_price: { type: object, description: Bảng giá ship theo km }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /api/v1/inbox/conversations/{id}/fnb:
+    parameters: [{ $ref: '#/components/parameters/ConversationId' }]
+    get:
+      tags: [Đơn món]
+      operationId: getLatestOrderAndBooking
+      summary: Đơn và đặt bàn mới nhất của cuộc chat
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  order:
+                    oneOf:
+                      - $ref: '#/components/schemas/Order'
+                      - type: 'null'
+                  booking:
+                    oneOf:
+                      - $ref: '#/components/schemas/Booking'
+                      - type: 'null'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/inbox/conversations/{id}/orders:
+    parameters: [{ $ref: '#/components/parameters/ConversationId' }]
+    post:
+      tags: [Đơn món]
+      operationId: createOrder
+      summary: Lên đơn (nút "Lên đơn & tạo QR")
+      description: Giá món lấy từ thực đơn trên server, không lấy giá client gửi. date + time (nếu có) phải nằm trong giờ mở cửa.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [items, guest_name, guest_phone]
+              properties:
+                fulfillment: { $ref: '#/components/schemas/Fulfillment' }
+                items:
+                  type: array
+                  minItems: 1
+                  items:
+                    type: object
+                    required: [menu_item_id, qty]
+                    properties:
+                      menu_item_id: { type: string, format: uuid }
+                      qty: { type: integer, minimum: 1, maximum: 99 }
+                      note: { type: string }
+                guest_name: { type: string }
+                guest_phone: { type: string }
+                address: { type: string, description: Bắt buộc khi fulfillment = delivery }
+                delivery_fee: { type: integer }
+                delivery_km: { type: number }
+                date: { type: string, format: date }
+                time: { type: string, pattern: '^\d{2}:\d{2}$' }
+      responses:
+        '201':
+          description: Đã lên đơn
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Order' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/inbox/orders/{orderId}:
+    parameters: [{ $ref: '#/components/parameters/OrderId' }]
+    patch:
+      tags: [Đơn món]
+      operationId: updateOrder
+      summary: Sửa đơn (gửi trường nào sửa trường đó)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status: { $ref: '#/components/schemas/OrderStatus' }
+                fulfillment: { $ref: '#/components/schemas/Fulfillment' }
+                items:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      menu_item_id: { type: string, format: uuid }
+                      qty: { type: integer }
+                address: { type: [string, 'null'] }
+                shipper_name: { type: [string, 'null'] }
+                shipper_phone: { type: [string, 'null'] }
+                notes: { type: [string, 'null'] }
+      responses:
+        '200':
+          description: Đơn đã sửa
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Order' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/inbox/orders/{orderId}/paid:
+    parameters: [{ $ref: '#/components/parameters/OrderId' }]
+    post:
+      tags: [Đơn món]
+      operationId: markOrderPaid
+      summary: Nút "Đã nhận tiền" - đánh dấu paid và nhắn khách một lần
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Order' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/inbox/orders/{orderId}/qr:
+    parameters: [{ $ref: '#/components/parameters/OrderId' }]
+    get:
+      tags: [Đơn món]
+      operationId: getOrderQr
+      summary: Dữ liệu VietQR của đơn
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrderQr' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/v1/inbox/orders/{orderId}/send-bill:
+    parameters: [{ $ref: '#/components/parameters/OrderId' }]
+    post:
+      tags: [Đơn món]
+      operationId: sendOrderBill
+      summary: Nút "Gửi khách" - gửi ảnh bill (QR + chi tiết đơn)
+      requestBody:
+        required: true
+        content:
+          image/png:
+            schema: { type: string, format: binary }
+          image/jpeg:
+            schema: { type: string, format: binary }
+      responses:
+        '200':
+          description: Đã gửi, đơn chuyển qr_sent
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SentWithOrder' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '415': { $ref: '#/components/responses/UnsupportedMedia' }
+        '502': { $ref: '#/components/responses/BadGateway' }
+
+  /api/v1/inbox/orders/{orderId}/send-qr:
+    parameters: [{ $ref: '#/components/parameters/OrderId' }]
+    post:
+      tags: [Đơn món]
+      operationId: sendOrderQr
+      summary: Gửi QR dạng tin nhắn (cách cũ, không kèm ảnh bill)
+      responses:
+        '200':
+          description: Đã gửi
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SentWithOrder' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/v1/inbox/maps/suggest:
+    post:
+      tags: [Bản đồ giao hàng]
+      operationId: suggestAddress
+      summary: Gợi ý địa chỉ (chữ, link Google Maps hoặc toạ độ)
+      description: Khi bản đồ chặn máy chủ, trả 502 kèm `need`; trình duyệt mở các link đó rồi gửi lại kèm `fetched` (tối đa 3 vòng).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [q]
+              properties:
+                q: { type: string, examples: ['383 Nguyễn Trãi'] }
+                fetched: { $ref: '#/components/schemas/Fetched' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/Place' } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '502': { $ref: '#/components/responses/NeedBrowserHelp' }
+    get:
+      tags: [Bản đồ giao hàng]
+      operationId: suggestAddressGet
+      summary: Như POST nhưng không có cơ chế trình duyệt lấy giúp
+      parameters:
+        - { name: q, in: query, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/Place' } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /api/v1/inbox/maps/quote:
+    post:
+      tags: [Bản đồ giao hàng]
+      operationId: quoteDelivery
+      summary: Quãng đường và tiền ship đến địa chỉ đã chọn
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [place_id]
+              properties:
+                place_id: { type: string, examples: ['osm:10.75,106.68'] }
+                address: { type: string }
+                fetched: { $ref: '#/components/schemas/Fetched' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Quote' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '502': { $ref: '#/components/responses/NeedBrowserHelp' }
+    get:
+      tags: [Bản đồ giao hàng]
+      operationId: quoteDeliveryGet
+      summary: Như POST nhưng không có cơ chế trình duyệt lấy giúp
+      parameters:
+        - { name: place_id, in: query, required: true, schema: { type: string } }
+        - { name: address, in: query, schema: { type: string } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Quote' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /api/v1/inbox/tables:
+    get:
+      tags: [Đặt bàn]
+      operationId: checkTables
+      summary: Bàn trống theo giờ, số người, khu vực
+      parameters:
+        - { name: date, in: query, required: true, schema: { type: string, format: date } }
+        - { name: time, in: query, required: true, schema: { type: string, examples: ['19:00'] } }
+        - { name: party_size, in: query, required: true, schema: { type: integer, minimum: 1, maximum: 50 } }
+        - { name: area, in: query, schema: { type: string } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  date: { type: string, format: date }
+                  time: { type: string }
+                  party_size: { type: integer }
+                  available: { type: boolean }
+                  areas: { type: array, items: { type: string } }
+                  tables: { type: array, items: { $ref: '#/components/schemas/DiningTable' } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /api/v1/inbox/conversations/{id}/bookings:
+    parameters: [{ $ref: '#/components/parameters/ConversationId' }]
+    post:
+      tags: [Đặt bàn]
+      operationId: createBooking
+      summary: Giữ bàn
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [date, time, party_size, guest_name, guest_phone]
+              properties:
+                date: { type: string, format: date }
+                time: { type: string, examples: ['19:00'] }
+                party_size: { type: integer, minimum: 1, maximum: 50 }
+                area: { type: string, examples: ['Sân vườn'] }
+                guest_name: { type: string }
+                guest_phone: { type: string }
+                notes: { type: string }
+      responses:
+        '201':
+          description: Đã giữ bàn
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Booking' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/v1/inbox/bookings/{bookingId}:
+    parameters:
+      - { name: bookingId, in: path, required: true, schema: { type: string, format: uuid } }
+    patch:
+      tags: [Đặt bàn]
+      operationId: updateBooking
+      summary: Đổi trạng thái / ghi chú đặt bàn
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status: { $ref: '#/components/schemas/BookingStatus' }
+                notes: { type: [string, 'null'] }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Booking' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/webhooks/meta:
+    get:
+      tags: [Webhook]
+      operationId: verifyMetaWebhook
+      summary: Meta xác minh webhook (trả lại hub.challenge)
+      security: []
+      parameters:
+        - { name: hub.mode, in: query, schema: { type: string } }
+        - { name: hub.verify_token, in: query, schema: { type: string } }
+        - { name: hub.challenge, in: query, schema: { type: string } }
+      responses:
+        '200':
+          description: Chuỗi challenge
+          content:
+            text/plain:
+              schema: { type: string }
+        '403':
+          description: Sai verify_token
+          content:
+            text/plain:
+              schema: { type: string, const: Forbidden }
+    post:
+      tags: [Webhook]
+      operationId: receiveMetaWebhook
+      summary: Tin nhắn Messenger / Instagram gửi vào
+      description: Kiểm chữ ký `x-hub-signature-256`; ghi normalized event vào PostgreSQL durable job rồi trả ACK, worker xử lý message/AI ở nền.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, description: Payload của Meta }
+      responses:
+        '200': { $ref: '#/components/responses/WebhookProcessed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/webhooks/zalo:
+    post:
+      tags: [Webhook]
+      operationId: receiveZaloWebhook
+      summary: Tin nhắn Zalo OA gửi vào
+      description: Xác minh App ID, chữ ký và timestamp; ghi normalized event vào PostgreSQL durable job rồi trả ACK, worker xử lý message/AI ở nền.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [oa_id]
+              properties:
+                oa_id: { type: string }
+      responses:
+        '200': { $ref: '#/components/responses/WebhookProcessed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/inbox/dev/simulate:
+    post:
+      tags: [Chạy thử]
+      operationId: simulateGuest
+      summary: Giả một tin khách (chỉ có ở bản chạy thử)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [channel, text]
+              properties:
+                channel: { type: string, enum: [messenger, instagram, zalo, web] }
+                text: { type: string }
+                sender_name: { type: string, maxLength: 120 }
+                external_user_id: { type: string }
+      responses:
+        '200': { description: OK }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /api/v1/inbox/dev/reset:
+    post:
+      tags: [Chạy thử]
+      operationId: resetDemo
+      summary: Làm lại dữ liệu demo (chỉ có ở bản chạy thử)
+      responses:
+        '200': { description: OK }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /api/v1/inbox/dev/migrations:
+    get:
+      tags: [Chạy thử]
+      operationId: listMigrations
+      summary: Migration đã chạy (chỉ có ở bản chạy thử)
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    name: { type: string }
+                    applied_at: { type: string, format: date-time }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /api/v1/tenant/context:
+    get:
+      tags: [Tenant & Workspace]
+      operationId: getTenantContext
+      summary: Workspace, membership, chi nhánh hiện tại và hạn mức
+      responses:
+        '200': { description: Tenant context }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/v1/tenant/switch-property:
+    post:
+      tags: [Tenant & Workspace]
+      operationId: switchTenantProperty
+      summary: Chuyển workspace hoặc chi nhánh trong phạm vi được cấp
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [property_id]
+              properties:
+                organization_id: { type: string, format: uuid }
+                property_id: { type: string, format: uuid }
+      responses:
+        '200': { description: Chuyển ngữ cảnh thành công; cần tải lại ứng dụng }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { description: Không có quyền với workspace hoặc chi nhánh }
+  /api/v1/tenant/members:
+    get:
+      tags: [Tenant & Workspace]
+      operationId: listTenantMembers
+      summary: Danh sách nhân viên trong workspace
+      responses:
+        '200': { description: Membership list }
+        '403': { description: Vai trò không đủ quyền }
+  /api/v1/tenant/invitations:
+    post:
+      tags: [Lời mời]
+      operationId: createTenantInvitation
+      summary: Tạo lời mời một lần cho nhân viên hoặc quản trị viên
+      description: Không có đăng ký công khai. Token chỉ trả về một lần để chia sẻ thủ công; tích hợp gửi email cần cấu hình provider riêng.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email: { type: string, format: email }
+                role: { type: string, enum: [admin, manager, agent, viewer], default: agent }
+                property_ids: { type: array, items: { type: string, format: uuid } }
+      responses:
+        '201': { description: Invitation and one-time token }
+        '403': { description: Vai trò không đủ quyền }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /api/v1/invitations/accept:
+    post:
+      tags: [Lời mời]
+      operationId: acceptTenantInvitation
+      summary: Chấp nhận lời mời và tạo tài khoản hoặc gắn membership
+      description: Tài khoản mới đặt username/password; tài khoản đã có phải nhập đúng username và mật khẩu hiện tại để xác nhận nhận membership.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, username, password]
+              properties:
+                token: { type: string }
+                username: { type: string, minLength: 3, maxLength: 80 }
+                password: { type: string, format: password, minLength: 10, maxLength: 1024 }
+                display_name: { type: string, maxLength: 120 }
+      responses:
+        '201': { description: Invitation accepted }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /api/v1/tenant/members/{id}:
+    patch:
+      tags: [Tenant & Workspace]
+      operationId: updateTenantMember
+      summary: Cập nhật vai trò hoặc trạng thái thành viên
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                role: { type: string, enum: [owner, admin, manager, agent, viewer] }
+                status: { type: string, enum: [active, suspended, removed] }
+      responses:
+        '200': { description: Updated }
+        '403': { description: Không đủ quyền }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/v1/tenant/properties:
+    get:
+      tags: [Tenant & Workspace]
+      operationId: listTenantProperties
+      summary: Danh sách chi nhánh được phép truy cập
+      responses:
+        '200': { description: Property list }
+    post:
+      tags: [Tenant & Workspace]
+      operationId: createTenantProperty
+      summary: Tạo chi nhánh mới trong giới hạn gói
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, slug, address]
+              properties:
+                name: { type: string, minLength: 2, maxLength: 120 }
+                slug: { type: string, pattern: '^[a-z0-9][a-z0-9-]{1,62}$' }
+                address: { type: string, minLength: 5, maxLength: 240 }
+      responses:
+        '201': { description: Created property }
+        '402': { description: Đã đạt hạn mức chi nhánh }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/v1/tenant/settings:
+    get:
+      tags: [Tenant & Workspace]
+      operationId: getTenantPropertySettings
+      summary: Cài đặt chi nhánh hiện tại
+      responses:
+        '200': { description: Property settings }
+    put:
+      tags: [Tenant & Workspace]
+      operationId: updateTenantPropertySettings
+      summary: Cập nhật cài đặt chi nhánh và allowlist origin widget
+      description: allowed_origins chỉ được Owner/Admin thay đổi; mỗi giá trị là origin HTTPS chính xác, không có path/query/hash.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, address]
+              properties:
+                name: { type: string }
+                address: { type: string }
+                open_time: { type: string, pattern: '^([01]\d|2[0-3]):[0-5]\d$' }
+                close_time: { type: string, pattern: '^([01]\d|2[0-3]):[0-5]\d$' }
+                delivery_fee: { type: integer, minimum: 0 }
+                allowed_origins:
+                  description: Danh sách origin HTTPS được phép nhúng widget; chấp nhận mảng hoặc chuỗi phân tách dòng/dấu phẩy; mảng rỗng để xóa allowlist.
+                  oneOf:
+                    - type: array
+                      maxItems: 50
+                      uniqueItems: true
+                      items: { type: string, format: uri, pattern: '^https://[^/]+$' }
+                    - type: string
+      responses:
+        '200': { description: Updated settings }
+        '403': { description: Không đủ quyền }
+  /api/v1/tenant/channels:
+    get:
+      tags: [Tenant & Workspace]
+      operationId: listTenantChannels
+      summary: Danh sách kênh đã kết nối của chi nhánh
+      responses:
+        '200': { description: Channel accounts without secret material }
+    post:
+      tags: [Tenant & Workspace]
+      operationId: connectTenantChannel
+      summary: Kết nối Messenger, Instagram hoặc Zalo OA
+      description: Credential được mã hóa khi lưu; dữ liệu secret không được trả về trong response. Kênh Zalo bắt buộc có app_id dạng số.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [channel, external_account_id, display_name, access_token, app_secret]
+              properties:
+                channel: { type: string, enum: [messenger, instagram, zalo] }
+                external_account_id: { type: string, maxLength: 160 }
+                display_name: { type: string, maxLength: 160 }
+                access_token: { type: string, writeOnly: true }
+                app_secret: { type: string, writeOnly: true }
+                verify_token: { type: string, writeOnly: true }
+                app_id: { type: string, pattern: '^[0-9]{1,32}$', description: Bắt buộc khi channel=zalo. }
+      responses:
+        '201': { description: Channel connected }
+        '402': { description: Đã đạt hạn mức kênh }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/v1/tenant/channels/{id}:
+    patch:
+      tags: [Tenant & Workspace]
+      operationId: updateTenantChannel
+      summary: Bật/tắt kênh hoặc cập nhật Zalo App ID
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              properties:
+                status: { type: string, enum: [active, disabled] }
+                app_id: { type: string, pattern: '^[0-9]{1,32}$', description: Chỉ áp dụng cho kênh Zalo. }
+      responses:
+        '200': { description: Updated channel }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/v1/tenant/billing:
+    get:
+      tags: [Billing SaaS]
+      operationId: getTenantBilling
+      summary: Gói, trạng thái thuê bao, hạn mức và mức sử dụng
+      responses:
+        '200': { description: Billing snapshot }
+  /api/v1/tenant/ai-budget:
+    get:
+      tags: [Billing SaaS]
+      operationId: getTenantAiBudget
+      summary: Xem ngân sách chi phí AI hàng tháng và mức đã sử dụng
+      responses:
+        '200': { description: AI budget and usage summary }
+        '403': { description: Chỉ owner/admin được xem }
+    put:
+      tags: [Billing SaaS]
+      operationId: updateTenantAiBudget
+      summary: Cấu hình trần chi phí AI của doanh nghiệp
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [monthly_limit_usd, hard_limit]
+              properties:
+                monthly_limit_usd: { type: number, minimum: 0, maximum: 1000000, nullable: true }
+                hard_limit: { type: boolean }
+      responses:
+        '200': { description: Updated AI budget; reservation_cost_usd is the maximum reserve for one reply (up to five provider rounds), provider_round_reservation_usd is the per-round reserve }
+        '400': { description: Ngân sách không hợp lệ hoặc thiếu cấu hình giá tối đa mỗi request }
+        '403': { description: Chỉ owner/admin được cấu hình }
+  /api/v1/tenant/invoices:
+    get:
+      tags: [Billing SaaS]
+      operationId: listTenantInvoices
+      summary: Danh sách hóa đơn của doanh nghiệp
+      responses:
+        '200': { description: Invoice list }
+        '403': { description: Chỉ owner/admin được xem }
+  /api/v1/platform/organizations:
+    get:
+      tags: [Platform Admin]
+      operationId: listPlatformOrganizations
+      summary: Danh sách doanh nghiệp toàn nền tảng
+      responses:
+        '200': { description: Organization list }
+        '403': { description: Platform Admin required }
+    post:
+      tags: [Platform Admin]
+      operationId: createPlatformOrganization
+      summary: Tạo doanh nghiệp và tùy chọn mời owner
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, slug, address]
+              properties:
+                name: { type: string }
+                slug: { type: string }
+                address: { type: string }
+                owner_email: { type: string, format: email }
+      responses:
+        '201': { description: Organization, first property and optional owner invite }
+        '403': { description: Platform Admin required }
+  /api/v1/platform/metrics:
+    get:
+      tags: [Platform Admin]
+      operationId: getPlatformMetrics
+      summary: Metrics tổng hợp toàn nền tảng
+      responses:
+        '200': { description: Platform metrics }
+        '403': { description: Platform Admin required }
+  /api/v1/platform/plans:
+    get:
+      tags: [Platform Admin]
+      operationId: listPlatformPlans
+      summary: Danh sách gói dịch vụ
+      responses:
+        '200': { description: Plans }
+        '403': { description: Platform Admin required }
+  /api/v1/platform/organizations/{id}/subscription:
+    patch:
+      tags: [Platform Admin]
+      operationId: updatePlatformSubscription
+      summary: Cập nhật gói và trạng thái thuê bao
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [plan_code]
+              properties:
+                plan_code: { type: string }
+                status: { type: string, enum: [trialing, active, past_due, canceled, expired] }
+      responses:
+        '200': { description: Updated subscription }
+        '403': { description: Platform Admin required }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+components:
+  securitySchemes:
+    staffToken:
+      type: apiKey
+      in: header
+      name: x-staff-token
+      description: 'Mã phiên lấy từ POST /api/v1/auth/login (hoặc mã nội bộ STAFF_TOKEN của server)'
+    widgetKey:
+      type: apiKey
+      in: header
+      name: x-hostia-key
+      description: Mã công khai của quán (properties.public_api_key)
+
+  parameters:
+    ConversationId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    MessageId:
+      name: messageId
+      in: path
+      required: true
+      schema: { type: integer }
+    OrderId:
+      name: orderId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+
+  responses:
+    BadRequest:
+      description: Dữ liệu gửi lên sai hoặc thiếu
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Unauthorized:
+      description: Sai hoặc thiếu mã xác thực / chữ ký
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { error: Unauthorized }
+    NotFound:
+      description: Không tìm thấy
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { error: Conversation not found }
+    Conflict:
+      description: Xung đột nghiệp vụ (hết bàn, đơn không gắn cuộc chat, quán chưa cài ngân hàng)
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { error: 'Khung giờ này đã hết bàn phù hợp, anh/chị chọn giờ khác giúp em ạ.' }
+    TooLarge:
+      description: Tệp quá lớn
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    UnsupportedMedia:
+      description: Sai loại tệp
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    TooManyRequests:
+      description: Gửi quá nhanh
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { error: 'Bạn gửi hơi nhanh, vui lòng đợi một phút rồi gửi lại ạ.' }
+    BadGateway:
+      description: Dịch vụ bên ngoài (kênh chat, dịch, AI) lỗi
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    NeedBrowserHelp:
+      description: Bản đồ chặn máy chủ; trình duyệt cần lấy giúp các link trong `need`
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error: { type: string }
+              need: { type: array, items: { type: string, format: uri } }
+    WebhookProcessed:
+      description: Event đã được lưu vào durable job queue; không có nghĩa AI đã hoàn tất trả lời.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              success: { type: boolean, const: true }
+              queued: { type: integer, description: Số message event đã được nhận vào queue. }
+              reactions: { type: integer, description: Số reaction event đã được nhận vào queue. }
+
+  schemas:
+    StaffUser:
+      type: object
+      properties:
+        username: { type: string }
+        email: { type: string, format: email }
+        name: { type: string }
+
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error: { type: string }
+
+    Channel:
+      type: string
+      enum: [web, zalo, messenger, instagram, whatsapp, telegram, voice]
+
+    Conversation:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        channel: { $ref: '#/components/schemas/Channel' }
+        channel_account_id: { type: [string, 'null'], format: uuid }
+        external_user_id: { type: string }
+        guest_display_name: { type: [string, 'null'] }
+        guest_avatar_url: { type: [string, 'null'] }
+        mode: { type: string, enum: [ai, human] }
+        is_pinned: { type: boolean }
+        preview: { type: [string, 'null'] }
+        unread_count: { type: integer }
+        last_read_at: { type: [string, 'null'], format: date-time }
+        last_message_at: { type: [string, 'null'], format: date-time }
+        created_at: { type: string, format: date-time }
+        needs_staff_at: { type: [string, 'null'], format: date-time }
+        needs_staff_reason: { type: [string, 'null'] }
+        ai_resumed_at: { type: [string, 'null'], format: date-time }
+        last_staff_at: { type: [string, 'null'], format: date-time }
+        qr_sent: { type: boolean }
+        order_code: { type: [string, 'null'] }
+        guest_language: { type: [string, 'null'] }
+
+    Message:
+      type: object
+      properties:
+        id: { type: integer }
+        conversation_id: { type: string, format: uuid }
+        role: { type: string, enum: [guest, ai, staff, tool] }
+        content: { type: string }
+        translation_vi: { type: [string, 'null'] }
+        transcript: { type: [string, 'null'] }
+        direction: { type: string, enum: [in, out] }
+        external_message_id: { type: [string, 'null'] }
+        delivery_status: { type: string, enum: [queued, sent, delivered, read, failed] }
+        error: { type: [string, 'null'] }
+        attachments: { type: array, items: { type: object } }
+        sender_name: { type: [string, 'null'] }
+        reply_to_message_id: { type: [integer, 'null'] }
+        created_at: { type: string, format: date-time }
+        recalled_at: { type: [string, 'null'], format: date-time }
+        edited_at: { type: [string, 'null'], format: date-time }
+        reaction: { type: [string, 'null'], enum: ['❤️', '😆', '😮', '😢', '😠', '👍', null], description: Cảm xúc quán đã thả }
+        guest_reaction: { type: [string, 'null'], description: Cảm xúc khách đã thả }
+
+    Handoff:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        mode: { type: string, enum: [ai, human] }
+        handled_by: { type: string, enum: [ai, staff] }
+        ai_resumed_at: { type: [string, 'null'], format: date-time }
+        unread_count: { type: integer }
+        last_message_preview: { type: [string, 'null'] }
+        last_message_at: { type: [string, 'null'], format: date-time }
+        needs_staff_at: { type: [string, 'null'], format: date-time }
+        needs_staff_reason: { type: [string, 'null'] }
+
+    Summary:
+      type: object
+      properties:
+        conversation_id: { type: string, format: uuid }
+        headline: { type: string }
+        intent: { type: string }
+        details: { type: object }
+        questions: { type: array, items: {} }
+        concerns: { type: array, items: {} }
+        next_action: { type: string }
+        sentiment: { type: string }
+        updated_at: { type: string, format: date-time }
+
+    Profile:
+      type: object
+      properties:
+        conversation_id: { type: string, format: uuid }
+        full_name: { type: [string, 'null'] }
+        phone: { type: [string, 'null'] }
+        country: { type: [string, 'null'], examples: [VN] }
+        address: { type: [string, 'null'] }
+        notes: { type: string }
+        filled_by: { type: object, additionalProperties: { type: string, enum: [ai, staff] } }
+        missing: { type: array, items: { type: string } }
+        integrated_at: { type: [string, 'null'], format: date-time }
+        updated_at: { type: [string, 'null'], format: date-time }
+
+    CartItem:
+      type: object
+      properties:
+        menu_item_id: { type: string, format: uuid }
+        name: { type: string }
+        price: { type: integer }
+        qty: { type: integer }
+
+    QuickReply:
+      type: object
+      properties:
+        id: { type: integer }
+        title: { type: string }
+        text: { type: string }
+        created_at: { type: string, format: date-time }
+
+    OpenQuestion:
+      type: object
+      properties:
+        id: { type: integer }
+        conversation_id: { type: string, format: uuid }
+        question: { type: string }
+        topic: { type: string }
+        status: { type: string, enum: [open, answered] }
+        answer: { type: [string, 'null'] }
+        created_at: { type: string, format: date-time }
+        answered_at: { type: [string, 'null'], format: date-time }
+        guest_display_name: { type: [string, 'null'] }
+        channel: { $ref: '#/components/schemas/Channel' }
+
+    MenuItem:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        category: { type: string }
+        name: { type: string }
+        description: { type: [string, 'null'] }
+        price: { type: integer }
+
+    Fulfillment:
+      type: string
+      enum: [takeaway, delivery, dine_in]
+
+    OrderStatus:
+      type: string
+      enum: [confirmed, preparing, ready, delivering, completed, cancelled]
+
+    PaymentStatus:
+      type: string
+      enum: [unpaid, qr_sent, paid]
+
+    BookingStatus:
+      type: string
+      enum: [booked, seated, completed, cancelled, no_show]
+
+    Order:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        conversation_id: { type: [string, 'null'], format: uuid }
+        code: { type: string, examples: [DON-M5W7UG] }
+        fulfillment: { $ref: '#/components/schemas/Fulfillment' }
+        status: { $ref: '#/components/schemas/OrderStatus' }
+        payment_status: { $ref: '#/components/schemas/PaymentStatus' }
+        items:
+          type: array
+          items:
+            type: object
+            properties:
+              menu_item_id: { type: string, format: uuid }
+              name: { type: string }
+              price: { type: integer }
+              qty: { type: integer }
+              note: { type: [string, 'null'] }
+        subtotal: { type: integer }
+        delivery_fee: { type: integer }
+        delivery_km: { type: [number, 'null'] }
+        total: { type: integer, description: Tiền món (ship tính riêng) }
+        guest_name: { type: [string, 'null'] }
+        guest_phone: { type: [string, 'null'] }
+        address: { type: [string, 'null'] }
+        wanted_at: { type: [string, 'null'], format: date-time }
+        shipper_name: { type: [string, 'null'] }
+        shipper_phone: { type: [string, 'null'] }
+        qr_sent_at: { type: [string, 'null'], format: date-time }
+        paid_at: { type: [string, 'null'], format: date-time }
+        notes: { type: [string, 'null'] }
+        source: { type: string, enum: [ai_chat, ai_voice, staff, web_form] }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+
+    OrderQr:
+      type: object
+      properties:
+        order_id: { type: string, format: uuid }
+        code: { type: string }
+        amount: { type: integer }
+        description: { type: string, description: Nội dung chuyển khoản }
+        qr_data_url: { type: string, description: 'Ảnh QR dạng data:image/png;base64,...' }
+        bank:
+          type: object
+          properties:
+            name: { type: string }
+            account: { type: string }
+            holder: { type: string }
+
+    SentWithOrder:
+      type: object
+      properties:
+        message: { $ref: '#/components/schemas/Message' }
+        order: { $ref: '#/components/schemas/Order' }
+
+    DiningTable:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        code: { type: string }
+        area: { type: string }
+        seats: { type: integer }
+
+    Booking:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        conversation_id: { type: [string, 'null'], format: uuid }
+        code: { type: string, examples: [BAN-ABWJ3W] }
+        status: { $ref: '#/components/schemas/BookingStatus' }
+        party_size: { type: integer }
+        booked_at: { type: string, format: date-time }
+        duration_minutes: { type: integer }
+        table_id: { type: [string, 'null'], format: uuid }
+        table_code: { type: [string, 'null'] }
+        area: { type: [string, 'null'] }
+        guest_name: { type: [string, 'null'] }
+        guest_phone: { type: [string, 'null'] }
+        notes: { type: [string, 'null'] }
+        source: { type: string }
+        created_at: { type: string, format: date-time }
+
+    Place:
+      type: object
+      properties:
+        place_id: { type: string, description: '"osm:lat,lon" hoặc "g:<Google place id>"' }
+        main: { type: string }
+        secondary: { type: string }
+        address: { type: string }
+        approx: { type: boolean, description: 'true = vị trí ước lượng theo số nhà bạn gõ' }
+
+    Quote:
+      type: object
+      properties:
+        address: { type: string }
+        km: { type: number }
+        minutes: { type: [integer, 'null'], description: null = đường chim bay (không có đường bộ) }
+        fee: { type: [integer, 'null'], description: null = ngoài vùng giao (xa hơn 50 km) }
+        out_of_zone: { type: boolean, description: Ngoài vùng giao, kiểm tra lại với chủ quán }
+        straight_line: { type: boolean, description: km tính theo đường chim bay }
+        shop: { type: object, properties: { lat: { type: number }, lon: { type: number } } }
+        to: { type: [object, 'null'], properties: { lat: { type: number }, lon: { type: number } } }
+
+    Fetched:
+      type: object
+      description: 'Kết quả trình duyệt lấy giúp: { "<link>": <json> }'
+      additionalProperties: true

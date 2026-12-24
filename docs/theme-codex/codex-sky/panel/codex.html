@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      html, body { height: 100%; margin: 0; overflow: hidden; background: #b4ddff; }
+      canvas { display: block; width: 100%; height: 100%; }
+      #say { position: fixed; inset: auto 0 14px; margin: 0 12px; color: #1d2b63; font: 600 13px/1.4 system-ui, sans-serif; text-align: center; }
+      #say.cheer { display: flex; justify-content: center; gap: 8px; width: max-content; max-width: calc(100% - 32px); margin: 0 auto; padding: 6px 12px; left: 0; right: 0; border-radius: 6px; font: 700 14px/1.5 Consolas, 'Cascadia Mono', monospace; white-space: nowrap; color: transparent; background-image: linear-gradient(90deg, #ffe27a, #ffc06a, #ff9a8b, #ff9ecf, #c9a6ff), linear-gradient(#14141f, #14141f); background-clip: text, padding-box; -webkit-background-clip: text, padding-box; }
+      #say.cheer::before { content: '✦'; color: #7bed9f; }
+      #say.cheer::after { content: '✦'; color: #c9a6ff; }
+    </style>
+  </head>
+  <body data-agent="codex">
+    <canvas id="view"></canvas>
+    <p id="say" role="status"></p>
+    <script src="./sky.js"></script>
+  </body>
+</html>

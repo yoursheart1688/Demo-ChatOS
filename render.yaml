@@ -1,0 +1,53 @@
+# Render đọc file này để tự cài và chạy web (New → Blueprint). Hướng dẫn: docs/DUA-LEN-MANG.md
+services:
+  - type: web
+    name: yourshearth
+    runtime: node
+    plan: starter # Paid always-on service for production; set up budget alerts in Render.
+    region: singapore
+    autoDeployTrigger: "off" # GitHub Actions chỉ gọi deploy hook sau khi CI thành công
+    buildCommand: npm ci --include=dev && npm run build:widget
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: "22"
+      - key: STAFF_TOKEN # mã đăng nhập nhân viên: Render tự tạo, xem trong mục Environment
+        generateValue: true
+      - key: DATABASE_URL # chuỗi "Session pooler" của Supabase
+        sync: false
+      - key: DATABASE_SSL_CA_BASE64 # CA certificate PEM của Supabase mã hóa Base64, không bắt buộc nếu CA nằm trong trust store của Node
+        sync: false
+      - key: PUBLIC_BASE_URL # URL canonical của website, ví dụ https://app.example.com
+        sync: false
+      - key: ALLOWED_ORIGIN # Danh sách origin frontend được phép, phân tách bằng dấu phẩy
+        sync: false
+      - key: CHANNEL_CREDENTIALS_ENCRYPTION_KEY # 32 bytes Base64, bắt buộc khi kết nối Meta/Zalo
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GOOGLE_MAPS_API_KEY # bản đồ tìm đúng số nhà (Places API (New) + Routes API); để trống = OpenStreetMap
+        sync: false
+
+  # Independent background worker. Paid plan is required for a continuously running worker.
+  - type: worker
+    name: chatos-worker
+    runtime: node
+    plan: starter
+    region: singapore
+    autoDeployTrigger: "off"
+    buildCommand: npm ci --include=dev
+    startCommand: npm run worker
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: "22"
+      - key: DATABASE_URL
+        sync: false
+      - key: DATABASE_SSL_CA_BASE64
+        sync: false
+      - key: CHANNEL_CREDENTIALS_ENCRYPTION_KEY
+        sync: false
