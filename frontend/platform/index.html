@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#101e2b"><title>Platform Console · ChatOS</title>
+  <link rel="stylesheet" href="/platform.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <a class="brand" href="/"><span class="brand-mark">C</span><span>ChatOS<small>PLATFORM CONSOLE</small></span></a>
+      <nav><a class="active" href="#overview">Tổng quan</a><a href="#organizations">Doanh nghiệp</a><a href="#create">Tạo khách hàng</a></nav>
+      <div class="side-bottom"><span class="live-dot"></span> Platform operations <button id="logout" class="link-button">Đăng xuất</button></div>
+    </aside>
+    <main class="main">
+      <header class="topbar"><div><p class="eyebrow">SYSTEM / CONTROL PLANE</p><h1>Platform overview</h1><p class="muted">Quản trị khách hàng, thuê bao và tăng trưởng ChatOS.</p></div><a class="button secondary" href="/">Mở ChatOS</a></header>
+      <section id="notice" class="notice" hidden></section>
+      <section id="overview" class="stats-grid">
+        <article class="stat-card"><span>Doanh nghiệp hoạt động</span><strong id="org-count">—</strong><small>Active workspaces</small></article>
+        <article class="stat-card"><span>Tài khoản nhân viên</span><strong id="user-count">—</strong><small>Provisioned users</small></article>
+        <article class="stat-card"><span>Hội thoại</span><strong id="conversation-count">—</strong><small>Across all tenants</small></article>
+        <article class="stat-card"><span>Tin nhắn đến</span><strong id="message-count">—</strong><small>Inbound messages</small></article>
+      </section>
+      <section id="create" class="panel create-panel">
+        <div class="section-heading"><div><p class="eyebrow">ONBOARDING</p><h2>Tạo doanh nghiệp mới</h2><p class="muted">Tạo workspace, chi nhánh đầu tiên và lời mời chủ sở hữu.</p></div><span class="tag">14 ngày dùng thử</span></div>
+        <form id="create-form" class="form-grid">
+          <label>Tên doanh nghiệp<input name="name" required minlength="2" maxlength="120" placeholder="Ví dụ: Bếp Nhà Mình"></label>
+          <label>Mã định danh (slug)<input name="slug" required pattern="[a-z0-9][a-z0-9-]{1,62}" placeholder="bep-nha-minh"></label>
+          <label class="span-2">Địa chỉ chi nhánh đầu tiên<input name="address" required minlength="5" maxlength="240" placeholder="Số nhà, đường, phường, quận, tỉnh/thành"></label>
+          <label class="span-2">Email chủ sở hữu<input name="owner_email" type="email" required placeholder="owner@example.com"></label>
+          <div class="span-2 form-actions"><button class="button" type="submit">Tạo workspace và lời mời</button><span class="muted" id="form-status">Không tạo tài khoản công khai.</span></div>
+        </form>
+        <div id="invite-result" class="invite-result" hidden><strong>Đã tạo lời mời chủ sở hữu</strong><p>Chia sẻ đường dẫn một lần này cho người nhận. Không gửi token qua kênh công khai.</p><div class="copy-row"><input id="invite-url" readonly><button id="copy-invite" class="button secondary" type="button">Sao chép</button></div></div>
+      </section>
+      <section id="organizations" class="panel">
+        <div class="section-heading"><div><p class="eyebrow">CUSTOMER ACCOUNTS</p><h2>Doanh nghiệp</h2><p class="muted">Trạng thái workspace và gói dịch vụ hiện tại.</p></div><button id="refresh" class="button secondary" type="button">Làm mới</button></div>
+        <div class="table-wrap"><table><thead><tr><th>Doanh nghiệp</th><th>Chi nhánh</th><th>Thành viên</th><th>Gói</th><th>Trạng thái</th></tr></thead><tbody id="organizations-body"><tr><td colspan="5" class="muted">Đang tải…</td></tr></tbody></table></div>
+      </section>
+      <footer>ChatOS Platform · SaaS Control Plane · <span id="year"></span></footer>
+    </main>
+  </div>
+  <script src="/platform.js" defer></script>
+</body></html>
