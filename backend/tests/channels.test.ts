@@ -124,9 +124,13 @@ describe('webhook inbound idempotency without provider IDs', () => {
     const first = await processInbound(base, { deferAi: true, inboundMessageKey: 'persisted-key:first' });
     const retry = await processInbound(base, { deferAi: true, inboundMessageKey: 'persisted-key:first' });
     const secondUserAction = await processInbound(base, { deferAi: true, inboundMessageKey: 'persisted-key:second' });
-    expect(first.duplicate).toBe(false);
-    expect(retry.duplicate).toBe(true);
-    expect(secondUserAction.duplicate).toBe(false);
+    // processInbound has a union return type because non-deferred calls may return
+    // processStoredInbound results, where `duplicate` is not part of every branch.
+    // These calls use deferAi:true, so assert the runtime contract without directly
+    // accessing a property that is absent from the wider TypeScript union.
+    expect(first).toHaveProperty('duplicate', false);
+    expect(retry).toHaveProperty('duplicate', true);
+    expect(secondUserAction).toHaveProperty('duplicate', false);
     const count = await query<any>(
       `select count(*)::int as n from svc_inbox.messages where conversation_id=$1 and direction='in' and content=$2`,
       [first.conversation.id, base.text],
