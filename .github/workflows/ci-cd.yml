@@ -34,6 +34,8 @@ jobs:
         run: npm test
       - name: Check frontend JavaScript syntax
         run: npm run check:frontend
+      - name: Check frontend static asset references
+        run: npm run check:assets
       - name: Check SaaS architecture and deployment wiring
         run: npm run check:architecture
       - name: Check SaaS API contract against route registration
