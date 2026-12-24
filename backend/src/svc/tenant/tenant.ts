@@ -159,8 +159,14 @@ export async function reserveAiOperationQuota(
     const limit = Number(row.limits?.monthly_ai_replies ?? 0);
     if (limit >= 0 && used >= limit) return false;
 
+    const configuredProvider = String(dimensions.provider || aiProviderConfigured());
+    const hasExternalProvider = configuredProvider !== 'none' && configuredProvider !== 'mock';
+    const requestedRounds = Math.floor(Number(dimensions.providerRounds) || 1);
+    const providerRounds = !hasExternalProvider ? 0 : operation === 'reply'
+      ? MAX_PROVIDER_ROUNDS_PER_REPLY
+      : Math.max(1, Math.min(MAX_PROVIDER_ROUNDS_PER_REPLY, requestedRounds));
     let reservedCost: number | null = null;
-    if (row.hard_limit && row.monthly_limit_usd !== null && row.monthly_limit_usd !== undefined) {
+    if (row.hard_limit && hasExternalProvider && row.monthly_limit_usd !== null && row.monthly_limit_usd !== undefined) {
       const configuredMax = Number(process.env.AI_MAX_REQUEST_COST_USD);
       if (!Number.isFinite(configuredMax) || configuredMax <= 0) return false;
       const spent = Number((await run<any>(
@@ -170,7 +176,6 @@ export async function reserveAiOperationQuota(
       // One assistant reply may require multiple provider rounds for tool calls. Reserve the
       // worst-case number of rounds before the first request; settlement later replaces this
       // reservation with actual/estimated usage. Transcription/translation are one provider call.
-      const providerRounds = operation === 'reply' ? MAX_PROVIDER_ROUNDS_PER_REPLY : 1;
       reservedCost = configuredMax * providerRounds;
       if (spent + reservedCost > Number(row.monthly_limit_usd)) return false;
     }
@@ -188,8 +193,8 @@ export async function reserveAiOperationQuota(
        values($1,$2,$3,$4,$5,$6,$7,$8,'reserved',$9,$10::jsonb)
        on conflict (organization_id,idempotency_key) do nothing`,
       [row.organization_id,propertyId,dimensions.conversationId || null,dimensions.messageId || null,operation,
-        String(dimensions.provider || aiProviderConfigured()),String(dimensions.model || process.env.LLM_MODEL || 'provider-default'),
-        reservedCost,idempotencyKey,JSON.stringify({ ...dimensions, reserve_cost_usd: reservedCost, reserve_provider_rounds: operation === 'reply' ? MAX_PROVIDER_ROUNDS_PER_REPLY : 1 })],
+        configuredProvider,String(dimensions.model || process.env.LLM_MODEL || 'provider-default'),
+        reservedCost,idempotencyKey,JSON.stringify({ ...dimensions, reserve_cost_usd: reservedCost, reserve_provider_rounds: providerRounds })],
     );
     return true;
   });

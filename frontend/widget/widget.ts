@@ -33,7 +33,7 @@ button:hover:not(:disabled){background:#308448}button:disabled{opacity:.55;curso
 .msg{margin:0 0 10px;padding:10px 13px;border:1px solid var(--border);border-radius:14px;border-top-left-radius:4px;background:var(--surface);max-width:88%;white-space:pre-wrap;overflow-wrap:anywhere;box-shadow:0 1px 2px #0f2a300d;animation:msgIn .18s ease-out both}
 @keyframes msgIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}
 .user{margin-left:auto;border-color:#c9e7bd;border-radius:14px;border-top-right-radius:4px;background:var(--tint)}
-.typing{display:flex;gap:4px;width:max-content;padding:13px 15px}
+.retry{display:inline-block;margin:8px 0 0 8px;padding:5px 9px;border:1px solid var(--border);background:var(--surface);color:var(--primary);font-size:12px}.typing{display:flex;gap:4px;width:max-content;padding:13px 15px}
 .typing i{width:7px;height:7px;border-radius:50%;background:#9fb4c8;animation:blink 1.2s infinite both}.typing i:nth-child(2){animation-delay:.2s}.typing i:nth-child(3){animation-delay:.4s}
 @keyframes blink{0%,80%,100%{opacity:.3;transform:translateY(0)}40%{opacity:1;transform:translateY(-3px)}}
 .quick{display:flex;flex-wrap:wrap;gap:7px;margin:-2px 0 12px}
@@ -71,15 +71,20 @@ const q = (s: string) => shadow.querySelector(s)! as HTMLElement;
 const panel = q('.panel'),
   scroll = q('.scroll'),
   input = q('.foot input') as HTMLInputElement;
+const conversationStorageKey = `hostia_conversation:${key}`;
+const externalStorageKey = `hostia_external:${key}`;
+const pendingStorageKey = `hostia_pending:${key}`;
 let conversation = '',
   state = 'greeting',
-  lastMessageId = 0;
+  lastMessageId = 0,
+  sendQueue: Promise<void> = Promise.resolve();
 try {
-  conversation = localStorage.getItem('hostia_conversation') || '';
+  // Scope browser state to this property's public key. A page may embed multiple businesses' widgets.
+  conversation = localStorage.getItem(conversationStorageKey) || '';
 } catch {}
 function save() {
   try {
-    localStorage.setItem('hostia_conversation', conversation);
+    localStorage.setItem(conversationStorageKey, conversation);
   } catch {}
 }
 // Chỉ hiện đúng nội dung tin nhắn — không gắn thẻ ưu đãi / lịch trình tự chế (quy tắc chủ nhà: không giảm giá, không bịa).
@@ -168,6 +173,7 @@ function renderAttachment(parent: HTMLElement, a: any) {
   parent.append(link);
 }
 const shown = new Map<number, HTMLElement>();
+const renderedActions = new Set<number>();
 let changedAfter = new Date(0).toISOString(); // tin đã hiện + mốc thay đổi cuối, để cập nhật khi quán sửa / thu hồi
 const data = new Map<number, any>(); // tin đã hiện, để vẽ lại khi một bên thả cảm xúc
 function fillMessage(box: HTMLElement, message: any) {
@@ -223,7 +229,7 @@ function addReactions(box: HTMLElement, m: any) {
   });
   box.append(btn);
 }
-const KEYS = ['content', 'recalled_at', 'edited_at', 'reaction', 'guest_reaction'];
+const KEYS = ['content', 'recalled_at', 'edited_at', 'reaction', 'guest_reaction', 'assistant_action'];
 const changed = (a: any, b: any) =>
   !a ||
   KEYS.some((k) => (a[k] ?? null) !== (b[k] ?? null)) ||
@@ -265,6 +271,7 @@ async function pollMessages() {
         if (changed(data.get(Number(m.id)), m)) fillMessage(old, m); // không đổi thì không vẽ lại (giữ thanh cảm xúc đang mở)
       } else if (m.role !== 'guest') addStoredMessage(m); // tin cũ của khách chưa hiện thì không chèn lại xuống cuối
       if (m.role !== 'guest') lastMessageId = Math.max(lastMessageId, Number(m.id));
+      renderAssistantAction(m);
     }
   } catch (e: any) {
     /* hội thoại đã bị xoá → quên mã cũ, tin nhắn kế tiếp sẽ tạo hội thoại mới */ if (e?.status === 404) {
@@ -286,7 +293,49 @@ async function apiCall(path: string, body?: any) {
   if (!r.ok) throw Object.assign(new Error(j.error || 'Có lỗi xảy ra'), { status: r.status });
   return j;
 }
-async function restore() {} // (bản F&B: đơn/đặt bàn hiện ngay trong đoạn chat, không cần khôi phục trạng thái giữ phòng)
+type PendingWidgetMessage = { id: string; message: string; createdAt: number };
+const PENDING_TTL_MS = 24 * 60 * 60 * 1000;
+function readPending(): PendingWidgetMessage[] {
+  try {
+    const raw = localStorage.getItem(pendingStorageKey);
+    const parsed = raw ? JSON.parse(raw) : [];
+    if (!Array.isArray(parsed)) return [];
+    const now = Date.now();
+    return parsed.filter((item: any) =>
+      item && typeof item.id === 'string' && /^[A-Za-z0-9._:-]{8,160}$/.test(item.id) &&
+      typeof item.message === 'string' && item.message.length > 0 && item.message.length <= 4000 &&
+      Number.isFinite(Number(item.createdAt)) && now - Number(item.createdAt) >= 0 && now - Number(item.createdAt) < PENDING_TTL_MS
+    ).slice(-20);
+  } catch { return []; }
+}
+function writePending(items: PendingWidgetMessage[]) {
+  try {
+    if (!items.length) localStorage.removeItem(pendingStorageKey);
+    else localStorage.setItem(pendingStorageKey, JSON.stringify(items.slice(-20)));
+  } catch { /* private browsing / storage quota: in-memory retry still works */ }
+}
+function rememberPending(item: PendingWidgetMessage) {
+  const items = readPending().filter((x) => x.id !== item.id);
+  items.push(item);
+  writePending(items);
+}
+function forgetPending(id: string) {
+  writePending(readPending().filter((x) => x.id !== id));
+}
+function queueSend(message: string, externalMessageId: string, mine?: HTMLElement) {
+  sendQueue = sendQueue.then(
+    () => sendOne(message, externalMessageId, mine),
+    () => sendOne(message, externalMessageId, mine),
+  );
+}
+async function restore() {
+  // A page reload may happen after the server committed a message but before its HTTP ACK
+  // reached the browser. Replay with the original key so the server returns the same row.
+  for (const item of readPending()) {
+    const mine = add(item.message, 'user');
+    queueSend(item.message, item.id, mine);
+  }
+}
 // Gợi ý 1 chạm dưới lời chào; ẩn sau khi khách nhắn tin đầu tiên
 const QUICK = ['Xem thực đơn', 'Đặt món giao tận nơi', 'Đặt bàn'];
 let quick: HTMLElement | null = null;
@@ -316,22 +365,34 @@ else {
   });
   q('.close').addEventListener('click', () => panel.classList.remove('open'));
 }
-let sendQueue = Promise.resolve();
-async function sendOne(message: string, mine?: HTMLElement) {
+async function sendOne(message: string, externalMessageId: string, mine?: HTMLElement) {
   const typing = el('div', 'msg typing');
   typing.setAttribute('aria-label', 'Nhân viên đang trả lời');
   typing.append(el('i', ''), el('i', ''), el('i', ''));
   scroll.append(typing);
   scroll.scrollTop = scroll.scrollHeight;
   try {
-    const out = await apiCall('/chat/message', {
+    const payload = {
       property_id: '',
       conversation_id: conversation || undefined,
       external_user_id: getExternal(),
+      external_message_id: externalMessageId,
       message,
-    });
+    };
+    let out: any;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        out = await apiCall('/chat/message', payload);
+        break;
+      } catch (error: any) {
+        const retryable = !error?.status || [502, 503, 504].includes(Number(error.status));
+        if (!retryable || attempt === 2) throw error;
+        await new Promise((resolve) => setTimeout(resolve, 500 * (2 ** attempt)));
+      }
+    }
     conversation = out.conversation_id;
     save();
+    forgetPending(externalMessageId);
     const own = out.inbound_message;
     if (mine && own?.id) {
       shown.set(Number(own.id), mine);
@@ -352,7 +413,19 @@ async function sendOne(message: string, mine?: HTMLElement) {
     }
   } catch (e: any) {
     typing.remove();
-    add(e.message);
+    const terminalClientError = [400, 401, 403, 404, 413, 422].includes(Number(e?.status));
+    if (terminalClientError) forgetPending(externalMessageId);
+    add(e.message || 'Không gửi được tin nhắn.');
+    if (mine && !terminalClientError) {
+      const retry = el('button', 'retry', 'Gửi lại');
+      retry.type = 'button';
+      retry.addEventListener('click', () => {
+        retry.remove();
+        rememberPending({ id: externalMessageId, message, createdAt: Date.now() });
+        queueSend(message, externalMessageId, mine);
+      }, { once: true });
+      mine.append(retry);
+    }
   }
 }
 function send(message: string) {
@@ -362,10 +435,11 @@ function send(message: string) {
   const mine = add(message, 'user');
   const typing = scroll.querySelector('.typing');
   if (typing) scroll.append(typing);
-  sendQueue = sendQueue.then(
-    () => sendOne(message, mine),
-    () => sendOne(message, mine),
-  );
+  const externalMessageId = typeof crypto?.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : `widget-${Date.now()}-${Math.random().toString(36).slice(2, 14)}`;
+  rememberPending({ id: externalMessageId, message, createdAt: Date.now() });
+  queueSend(message, externalMessageId, mine);
 }
 q('.foot').addEventListener('submit', (ev) => {
   ev.preventDefault();
@@ -375,16 +449,18 @@ q('.foot').addEventListener('submit', (ev) => {
   input.focus();
   send(message);
 });
+let fallbackExternalId = '';
 function getExternal() {
   try {
-    let id = localStorage.getItem('hostia_external');
+    let id = localStorage.getItem(externalStorageKey);
     if (!id) {
       id = crypto.randomUUID();
-      localStorage.setItem('hostia_external', id);
+      localStorage.setItem(externalStorageKey, id);
     }
     return id;
   } catch {
-    return 'guest-' + Date.now();
+    if (!fallbackExternalId) fallbackExternalId = 'guest-' + (typeof crypto?.randomUUID === 'function' ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
+    return fallbackExternalId;
   }
 }
 const vnd = (n: any) => Number(n || 0).toLocaleString('vi-VN') + ' ₫';
@@ -420,4 +496,18 @@ function showBooking(bk: any) {
     }
   scroll.append(c);
   scroll.scrollTop = scroll.scrollHeight;
+}
+
+
+function renderAssistantAction(message: any) {
+  const id = Number(message?.id);
+  const action = message?.assistant_action;
+  if (!id || !action || renderedActions.has(id)) return;
+  renderedActions.add(id);
+  if (action.type === 'ORDER' && action.data) showOrder(action.data);
+  else if (action.type === 'BOOKING' && action.data) showBooking(action.data);
+  else if (action.type === 'HANDOFF') {
+    state = 'handoff';
+    add('Yêu cầu đã được chuyển đến nhân viên.', '');
+  }
 }

@@ -5,7 +5,7 @@ import { MetaAdapter, metaAccounts, verifyMetaHandshake } from './meta.js';
 import { ZaloAdapter } from './zalo.js';
 import type { ChannelAccount, NormalizedInbound } from './types.js';
 import { enqueueJob } from '../../shared/jobs.js';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { decryptSecret } from '../../shared/secrets.js';
 import { currentTenantContext, runWithTenantContext } from '../../shared/request-context.js';
 
@@ -17,13 +17,20 @@ async function withWebhookTenant<T>(propertyId: string, fn: () => Promise<T>): P
 }
 
 function inboundJobKeys(event: NormalizedInbound) {
+  const createdAt = event.createdAt ? new Date(event.createdAt) : null;
+  const hasStableTimestamp = !!createdAt && Number.isFinite(createdAt.getTime());
   const identity = event.externalMessageId
     ? ['provider-message', event.propertyId, event.channel, event.channelAccountId || '', event.externalUserId, event.externalMessageId].join('|')
-    : JSON.stringify({ propertyId:event.propertyId, channel:event.channel, channelAccountId:event.channelAccountId,
-        externalUserId:event.externalUserId, text:event.text, attachments:event.attachments || [], createdAt:event.createdAt || null });
+    : hasStableTimestamp
+      ? JSON.stringify({ propertyId:event.propertyId, channel:event.channel, channelAccountId:event.channelAccountId,
+          externalUserId:event.externalUserId, text:event.text, attachments:event.attachments || [], createdAt:createdAt!.toISOString() })
+      // Without a provider message ID or timestamp, identical messages may be distinct user actions.
+      // Use a unique key rather than silently dropping a legitimate repeated message. The key is
+      // persisted in the durable job payload so worker retries still deduplicate the same delivery.
+      : `unidentified:${randomUUID()}`;
   const digest = createHash('sha256').update(identity).digest('hex');
   const conversationKey = createHash('sha256').update([event.propertyId,event.channel,event.externalUserId].join('|')).digest('hex');
-  return { idempotencyKey: `channel.inbound:${event.propertyId}:${digest}`, conversationKey };
+  return { idempotencyKey: `channel.inbound:${event.propertyId}:${digest}`, inboundMessageKey: `inbound:${event.propertyId}:${digest}`, conversationKey };
 }
 
 async function enqueueInbound(event: NormalizedInbound) {
@@ -32,7 +39,7 @@ async function enqueueInbound(event: NormalizedInbound) {
     const keys = inboundJobKeys(event);
     await enqueueJob({
       type: 'channel.accept-inbound', queue: 'channel', organizationId: context?.organizationId || null,
-      payload: { event, conversationKey: keys.conversationKey }, idempotencyKey: keys.idempotencyKey, maxAttempts: 12,
+      payload: { event, conversationKey: keys.conversationKey, inboundMessageKey: keys.inboundMessageKey }, idempotencyKey: keys.idempotencyKey, maxAttempts: 12,
     });
   });
 }

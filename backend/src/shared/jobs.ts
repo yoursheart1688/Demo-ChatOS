@@ -37,6 +37,34 @@ export async function enqueueJob(data: {
 export async function claimJobs(workerId: string, limit = 5, leaseMs = 60_000): Promise<Job[]> {
   const safeLimit = Math.max(1, Math.min(25, Math.floor(limit)));
   return transaction(async (run) => {
+    // If the last outbound-delivery lease expires while the message is still queued/sending,
+    // the worker may have crashed before or after the provider accepted it. Never leave the
+    // message stuck in those states: queued becomes failed (no further automatic attempt),
+    // sending becomes unknown (manual reconciliation; never blindly resend).
+    await run(
+      `with changed as (
+         update svc_inbox.messages m
+            set delivery_status=case when m.delivery_status='sending' then 'unknown' else 'failed' end,
+                error=case when m.delivery_status='sending'
+                  then 'Final delivery worker lease expired; provider acceptance is unknown. Manual reconciliation required.'
+                  else 'Delivery job exhausted its retry budget before the message was sent.' end
+           from svc_platform.jobs j
+          where j.status='processing' and j.attempts>=j.max_attempts
+            and (j.locked_until is null or j.locked_until<now())
+            and j.job_type='inbox.deliver-outbound'
+            and m.id::text=j.payload->>'messageId'
+            and m.delivery_status in ('queued','sending')
+          returning m.id,m.conversation_id,m.delivery_status,m.error
+       )
+       insert into svc_platform.realtime_events(event_key,organization_id,property_id,event_name,payload)
+       select 'outbound-lease-expired:'||j.id,j.organization_id,c.property_id,'message.updated',
+              jsonb_build_object('id',changed.id,'conversation_id',changed.conversation_id,
+                                 'delivery_status',changed.delivery_status,'error',changed.error)
+         from changed
+         join svc_platform.jobs j on j.job_type='inbox.deliver-outbound' and j.payload->>'messageId'=changed.id::text
+         join svc_inbox.conversations c on c.id=changed.conversation_id
+       on conflict(event_key) do nothing`,
+    );
     await run(
       `update svc_platform.jobs
           set status='dead',completed_at=now(),locked_until=null,locked_by=null,
@@ -51,7 +79,7 @@ export async function claimJobs(workerId: string, limit = 5, leaseMs = 60_000): 
              or (j.status='processing' and j.locked_until<now() and j.attempts<j.max_attempts))
             and (j.job_type not in ('channel.accept-inbound','inbox.process-inbound','inbox.deliver-outbound') or not exists (
               select 1 from svc_platform.jobs earlier
-               where earlier.id<j.id and earlier.status in ('queued','processing')
+               where earlier.id<j.id and earlier.status in ('queued','processing','dead')
                  and (
                    (j.job_type in ('inbox.process-inbound','inbox.deliver-outbound')
                      and earlier.job_type in ('inbox.process-inbound','inbox.deliver-outbound')
@@ -127,10 +155,19 @@ export async function claimOutbox(workerId: string, limit = 20): Promise<OutboxE
     );
     const rows = await run<any>(
       `with picked as (
-         select id from svc_platform.outbox_events
-          where published_at is null and dead_at is null and attempts<max_attempts
-            and available_at<=now() and (locked_until is null or locked_until<now())
-          order by id for update skip locked limit $1
+         select e.id from svc_platform.outbox_events e
+          where e.published_at is null and e.dead_at is null and e.attempts<e.max_attempts
+            and e.available_at<=now() and (e.locked_until is null or e.locked_until<now())
+            -- Never dispatch a later event for the same aggregate while an earlier event is
+            -- unpublished (including dead-letter). An operator must replay/resolve the blocker.
+            and not exists (
+              select 1 from svc_platform.outbox_events earlier
+               where earlier.id<e.id
+                 and earlier.aggregate_type=e.aggregate_type
+                 and earlier.aggregate_id=e.aggregate_id
+                 and earlier.published_at is null
+            )
+          order by e.id for update of e skip locked limit $1
        )
        update svc_platform.outbox_events e set locked_by=$2,locked_until=now()+interval '60 seconds',attempts=e.attempts+1
          from picked where e.id=picked.id

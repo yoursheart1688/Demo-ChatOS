@@ -14,6 +14,8 @@ services:
         value: production
       - key: NODE_VERSION
         value: "22"
+      - key: TRUST_PROXY_HOPS
+        value: "1" # Render ingress proxy; keep service private to Render ingress.
       - key: STAFF_TOKEN # mã đăng nhập nhân viên: Render tự tạo, xem trong mục Environment
         generateValue: true
       - key: DATABASE_URL # chuỗi "Session pooler" của Supabase
@@ -28,6 +30,36 @@ services:
         sync: false
       - key: GEMINI_API_KEY
         sync: false
+      - key: GCP_API_KEY
+        sync: false
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: OPENAI_BASE_URL
+        sync: false
+      - key: LLM_MODEL
+        sync: false
+      - key: LLM_BACKUP_MODEL
+        value: gemini-3.1-flash-lite
+      - key: SUMMARY_MODEL
+        sync: false
+      - key: TRANSCRIBE_MODEL
+        sync: false
+      - key: AI_MODEL_PRICING_JSON
+        sync: false
+      - key: AI_MAX_REQUEST_COST_USD
+        value: "0.05"
+      - key: AI_MAX_REQUESTS_PER_CONVERSATION_PER_MINUTE
+        value: "10"
+      - key: AI_MAX_CONTEXT_CHARS
+        value: "16000"
+      - key: MEDIA_URL_TTL_DAYS
+        value: "365"
+      - key: META_GRAPH_VERSION
+        value: v27.0
+      - key: INSTAGRAM_API_HOST
+        value: graph.facebook.com
       - key: GOOGLE_MAPS_API_KEY # bản đồ tìm đúng số nhà (Places API (New) + Routes API); để trống = OpenStreetMap
         sync: false
 
@@ -45,9 +77,47 @@ services:
         value: production
       - key: NODE_VERSION
         value: "22"
+      - key: TRUST_PROXY_HOPS
+        value: "0"
       - key: DATABASE_URL
         sync: false
       - key: DATABASE_SSL_CA_BASE64
         sync: false
       - key: CHANNEL_CREDENTIALS_ENCRYPTION_KEY
+        sync: false
+      - key: PUBLIC_BASE_URL
+        sync: false
+      - key: META_GRAPH_VERSION
+        value: v27.0
+      - key: INSTAGRAM_API_HOST
+        value: graph.facebook.com
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GCP_API_KEY
+        sync: false
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: OPENAI_BASE_URL
+        sync: false
+      - key: LLM_MODEL
+        sync: false
+      - key: LLM_BACKUP_MODEL
+        value: gemini-3.1-flash-lite
+      - key: SUMMARY_MODEL
+        sync: false
+      - key: TRANSCRIBE_MODEL
+        sync: false
+      - key: AI_MODEL_PRICING_JSON
+        sync: false
+      - key: AI_MAX_REQUEST_COST_USD
+        value: "0.05"
+      - key: AI_MAX_REQUESTS_PER_CONVERSATION_PER_MINUTE
+        value: "10"
+      - key: AI_MAX_CONTEXT_CHARS
+        value: "16000"
+      - key: MEDIA_URL_TTL_DAYS
+        value: "365"
+      - key: GOOGLE_MAPS_API_KEY
         sync: false

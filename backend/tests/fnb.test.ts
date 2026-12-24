@@ -238,6 +238,54 @@ describe('F&B: thực đơn, đặt bàn, đơn món, shipper', () => {
       y: any = await executeTool('book_table', bk, ctx);
     expect(y.code).toBe(x.code);
   });
+  it('không cho AI tạo đơn hoặc giữ bàn sau khi nhân viên tiếp quản hội thoại', async () => {
+    const { executeTool } = await import('../src/svc/ai/agent.js');
+    const c = (
+      await query<any>(
+        "insert into svc_inbox.conversations(property_id,channel,external_user_id) values($1,'web',$2) returning id",
+        [P, 'handoff-guard-' + crypto.randomUUID()],
+      )
+    ).rows[0].id;
+    await query("update svc_inbox.conversations set mode='human' where id=$1", [c]);
+    const ctx = { property: { id: P }, conversation_id: c, mustConfirm: false };
+    const order = await executeTool('create_order', {
+      fulfillment: 'takeaway',
+      items: [{ name: 'Phở bò tái', qty: 1 }],
+      guest_name: 'Minh',
+      guest_phone: '0987654321',
+    }, ctx);
+    const booking = await executeTool('book_table', {
+      date: tomorrow(), time: '15:00', party_size: 2,
+      guest_name: 'Minh', guest_phone: '0987654321',
+    }, ctx);
+    expect(order).toMatchObject({ error: expect.stringMatching(/nhân viên phụ trách/) });
+    expect(booking).toMatchObject({ error: expect.stringMatching(/nhân viên phụ trách/) });
+    expect((await query<any>('select id from svc_order.orders where conversation_id=$1', [c])).rows).toHaveLength(0);
+    expect((await query<any>('select id from svc_booking.table_bookings where conversation_id=$1', [c])).rows).toHaveLength(0);
+  });
+
+  it('blocks AI business tools when staff has replied after the triggering guest message', async () => {
+    const { executeTool } = await import('../src/svc/ai/agent.js');
+    const c = (await query<any>(
+      "insert into svc_inbox.conversations(property_id,channel,external_user_id,mode) values($1,'web',$2,'ai') returning id",
+      [P, 'staff-after-guest-' + crypto.randomUUID()],
+    )).rows[0].id;
+    const guest = (await query<any>(
+      "insert into svc_inbox.messages(conversation_id,role,content,direction) values($1,'guest','Đặt một món','in') returning id",
+      [c],
+    )).rows[0];
+    await query(
+      "insert into svc_inbox.messages(conversation_id,role,content,direction) values($1,'staff','Để tôi xử lý','out')",
+      [c],
+    );
+    const result = await executeTool('create_order', {
+      fulfillment: 'takeaway', items: [{ name: 'Phở bò tái', qty: 1 }],
+      guest_name: 'Minh', guest_phone: '0987654321',
+    }, { property: { id: P }, conversation_id: c, messageId: guest.id });
+    expect(result).toMatchObject({ error: expect.stringMatching(/nhân viên phụ trách/) });
+    expect((await query<any>('select id from svc_order.orders where conversation_id=$1', [c])).rows).toHaveLength(0);
+  });
+
   it('AI chỉ giữ bàn / lên đơn khi khách đã xác nhận; đặt bàn kèm món thì món thành đơn tại quán; lỗi trả về cho AI đọc', async () => {
     const { executeTool } = await import('../src/svc/ai/agent.js');
     const c = (
