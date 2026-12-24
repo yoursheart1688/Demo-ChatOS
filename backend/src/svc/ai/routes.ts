@@ -1,6 +1,7 @@
 // AI-service: câu khách hỏi mà AI chưa biết → chủ quán trả lời một lần, AI học, nhân viên bấm gửi cho khách.
 import type { FastifyInstance } from 'fastify';
 import { isStaffRequest } from '../../shared/http.js';
+import { withConversationLock } from '../../db.js';
 import { openQuestions, answerOpenQuestion, answeredQuestion } from './knowledge.js';
 import { conversationsByIds, getConversation, sendOutbound } from '../inbox/index.js';
 
@@ -39,7 +40,7 @@ export async function registerAiRoutes(app: FastifyInstance, property: any) {
     const q = await answeredQuestion(property.id, req.params.id);
     if (!q) return reply.code(404).send({ error: 'Answered question not found' });
     const c = await getConversation(q.conversation_id);
-    const sent = await sendOutbound(c, q.answer, 'staff', null);
+    const sent = await withConversationLock(c.id, () => sendOutbound(c, q.answer, 'staff', null));
     return reply.code(sent.delivery_status === 'failed' ? 502 : 201).send(sent);
   });
 }

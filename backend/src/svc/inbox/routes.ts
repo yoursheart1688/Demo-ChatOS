@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { isStaffRequest } from '../../shared/http.js';
 import { integrateConversation } from './pipeline.js';
 import type { FastifyInstance } from 'fastify';
-import { query, transaction } from '../../db.js';
+import { query, transaction, withConversationLock } from '../../db.js';
 import { inboxEvents, broadcast, eventBelongsToProperty } from '../../shared/events.js';
 import { mockInbound, sendOutbound, learnFromStaff, sendStaffAttachment, replyAsAi } from './pipeline.js';
 import { getSummary } from './summary.js';
@@ -150,20 +150,22 @@ export async function registerInboxRoutes(app: FastifyInstance, property: any) {
     if (!data.length || data.length > 20 * 1024 * 1024)
       return reply.code(413).send({ error: 'Attachment must be up to 20 MB' });
     try {
-      const rawKey = String(req.headers['idempotency-key'] || '');
-      if (rawKey && !/^[A-Za-z0-9:._-]{8,180}$/.test(rawKey)) return reply.code(400).send({ error: 'Invalid Idempotency-Key.' });
-      const idempotencyKey = rawKey ? `staff-attachment:${property.id}:${rawKey}` : undefined;
-      if (idempotencyKey) {
-        const prior = (await query<any>(
-          `select id,conversation_id,role,content,direction,external_message_id,delivery_status,error,attachments,sender_name,reply_to_message_id,created_at
-             from svc_inbox.messages where conversation_id=$1 and outbound_idempotency_key=$2 limit 1`,
-          [conversation.id,idempotencyKey],
-        )).rows[0];
-        if (prior) return reply.code(200).send(prior);
-      }
-      const media = await storeMedia(property.id, conversation.id, data, mime, filename);
-      const message = await sendStaffAttachment(conversation, media, caption, undefined, idempotencyKey);
-      return reply.code(message.delivery_status === 'failed' ? 502 : 201).send(message);
+      return await withConversationLock(conversation.id, async () => {
+        const rawKey = String(req.headers['idempotency-key'] || '');
+        if (rawKey && !/^[A-Za-z0-9:._-]{8,180}$/.test(rawKey)) return reply.code(400).send({ error: 'Invalid Idempotency-Key.' });
+        const idempotencyKey = rawKey ? `staff-attachment:${property.id}:${rawKey}` : undefined;
+        if (idempotencyKey) {
+          const prior = (await query<any>(
+            `select id,conversation_id,role,content,direction,external_message_id,delivery_status,error,attachments,sender_name,reply_to_message_id,created_at
+               from svc_inbox.messages where conversation_id=$1 and outbound_idempotency_key=$2 limit 1`,
+            [conversation.id,idempotencyKey],
+          )).rows[0];
+          if (prior) return reply.code(200).send(prior);
+        }
+        const media = await storeMedia(property.id, conversation.id, data, mime, filename);
+        const message = await sendStaffAttachment(conversation, media, caption, undefined, idempotencyKey);
+        return reply.code(message.delivery_status === 'failed' ? 502 : 201).send(message);
+      });
     } catch (e: any) {
       return reply.code(e.statusCode || 400).send({ error: e.message });
     }
@@ -266,18 +268,18 @@ export async function registerInboxRoutes(app: FastifyInstance, property: any) {
       replyTo = linked.id;
     }
     // Nhân viên nhắn lúc nào cũng được. AI chỉ tạm dừng (xem STAFF_PAUSE_MINUTES); hội thoại đã chuyển nhân viên thì trả lại cho AI tự tiếp tục.
-    await query("update svc_inbox.conversations set mode='ai' where id=$1 and mode='human'", [
-      conversation.id,
-    ]);
-    conversation.mode = conversation.mode === 'human' ? 'ai' : conversation.mode;
-    const learned = await learnFromStaff(conversation.id, text).catch((e) =>
-      console.error('learnFromStaff failed', e),
-    ); // nhân viên tự gõ trả lời câu AI chưa biết → AI học
-    const rawKey = String(req.headers['idempotency-key'] || '');
-    if (rawKey && !/^[A-Za-z0-9:._-]{8,180}$/.test(rawKey)) return reply.code(400).send({ error: 'Invalid Idempotency-Key.' });
-    const sent = await sendOutbound(conversation, text, 'staff', replyTo, rawKey ? `staff-message:${property.id}:${rawKey}` : undefined);
-    if (learned) await linkLearnedToMessage(learned, sent.id);
-    return reply.code(sent.delivery_status === 'failed' ? 502 : 201).send(sent);
+    return await withConversationLock(conversation.id, async () => {
+      await query("update svc_inbox.conversations set mode='ai' where id=$1 and mode='human'", [conversation.id]);
+      conversation.mode = conversation.mode === 'human' ? 'ai' : conversation.mode;
+      const learned = await learnFromStaff(conversation.id, text).catch((e) =>
+        console.error('learnFromStaff failed', e),
+      ); // nhân viên tự gõ trả lời câu AI chưa biết → AI học
+      const rawKey = String(req.headers['idempotency-key'] || '');
+      if (rawKey && !/^[A-Za-z0-9:._-]{8,180}$/.test(rawKey)) return reply.code(400).send({ error: 'Invalid Idempotency-Key.' });
+      const sent = await sendOutbound(conversation, text, 'staff', replyTo, rawKey ? `staff-message:${property.id}:${rawKey}` : undefined);
+      if (learned) await linkLearnedToMessage(learned, sent.id);
+      return reply.code(sent.delivery_status === 'failed' ? 502 : 201).send(sent);
+    });
   });
   app.post('/api/v1/inbox/conversations/:id/translate', async (req: any, reply) => {
     if (!guard(req, reply)) return;
@@ -556,6 +558,9 @@ const HANDOFF_FIELDS =
 const handoffPayload = (r: any) => ({ ...r, handled_by: r.mode === 'human' ? 'staff' : 'ai' });
 // to='staff': AI ngừng trả lời; có reason thì bật cờ "Cần nhân viên" kèm lý do. to='ai': AI trả lời lại, tắt cờ.
 async function handoff(req: any, reply: any, property: any, to: 'staff' | 'ai', guard: any, reason: string) {
+  return withConversationLock(req.params.id, () => handoffUnlocked(req, reply, property, to, guard, reason));
+}
+async function handoffUnlocked(req: any, reply: any, property: any, to: 'staff' | 'ai', guard: any, reason: string) {
   if (!guard(req, reply)) return;
   let lastGuest: any = null;
   if (to === 'ai') {
@@ -595,7 +600,7 @@ async function handoff(req: any, reply: any, property: any, to: 'staff' | 'ai', 
   // gọi AI trở lại mà khách đang chờ trả lời → AI trả lời tin cuối của khách ngay (chạy nền, nút không phải chờ)
   if (to === 'ai' && lastGuest?.role === 'guest' && String(lastGuest.content || '').trim()) {
     const conv = (await query<any>('select * from svc_inbox.conversations where id=$1 and property_id=$2', [r.id, property.id])).rows[0];
-    if (conv) void replyAsAi(conv, lastGuest.content, property.id, `ai-resume:${property.id}:${lastGuest.id}`, `ai_reply:${property.id}:${lastGuest.id}`).catch((e) => console.error('AI trả lời tiếp lỗi', e));
+    if (conv) void replyAsAi(conv, lastGuest.content, property.id, `ai-resume:${property.id}:${lastGuest.id}`, `ai_reply:${property.id}:${lastGuest.id}`, lastGuest.id).catch((e) => console.error('AI trả lời tiếp lỗi', e));
   }
   return out;
 }

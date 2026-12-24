@@ -1,7 +1,7 @@
 // Payment-service: QR thanh toán, gửi bill / QR cho khách (chỉ khi nhân viên bấm), đánh dấu đã nhận tiền.
 import { createHash } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
-import { query } from '../../db.js';
+import { query, withConversationLock } from '../../db.js';
 import { staffOnly as staff, run } from '../../shared/http.js';
 import { FnbError } from '../../shared/errors.js';
 import { orderQr } from './payment.js';
@@ -30,7 +30,7 @@ export async function registerPaymentRoutes(app: FastifyInstance, property: any)
       const c = result.newlyPaid && result.order.conversation_id
         ? await conv(result.order.conversation_id)
         : null;
-      if (c) await sendOutbound(c, PAID_MESSAGE, 'staff', null);
+      if (c) await withConversationLock(c.id, () => sendOutbound(c, PAID_MESSAGE, 'staff', null));
       return result.order;
     });
   });
@@ -67,7 +67,7 @@ export async function registerPaymentRoutes(app: FastifyInstance, property: any)
         mime,
         `bill-${o.code}.${mime === 'image/png' ? 'png' : 'jpg'}`,
       );
-      const message = await sendStaffAttachment(c, media, BILL_CAPTION, { orderId: o.id, status: 'qr_sent' }, billKey);
+      const message = await withConversationLock(c.id, () => sendStaffAttachment(c, media, BILL_CAPTION, { orderId: o.id, status: 'qr_sent' }, billKey));
       if (message.delivery_status === 'failed')
         throw new FnbError('Gửi bill cho khách không thành công: ' + (message.error || 'lỗi kênh'), 502);
       return { message, order: await getOrder(property.id, o.id), delivery_pending: true };
@@ -98,14 +98,14 @@ export async function registerPaymentRoutes(app: FastifyInstance, property: any)
         ];
         message = await postStaffMessage(c, text, att);
       } else
-        message = await sendOutbound(
+        message = await withConversationLock(c.id, () => sendOutbound(
           c,
           `${text} ${qr.bank.name || ''} ${qr.bank.account || ''} ${qr.bank.holder || ''}`.trim(),
           'staff',
           null,
           `payment-qr:${property.id}:${qr.order_id}`,
           { orderId: qr.order_id, status: 'qr_sent' },
-        );
+        ));
       const order = c.channel === 'web' ? await markOrder(property.id, qr.order_id, 'qr_sent') : await getOrder(property.id, qr.order_id);
       return { message, order, delivery_pending: c.channel !== 'web' };
     });

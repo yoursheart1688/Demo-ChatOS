@@ -2,7 +2,7 @@
 // xem thực đơn, tìm bàn, giữ bàn, lên đơn, báo nhân viên, học chữ viết tắt…), AI dự phòng khi không có khoá (mockAgent)
 // và gọi Gemini / Claude / OpenAI (providerAgent). Quy tắc: không giảm giá, không bịa; thiếu thông tin thì hỏi lại quán.
 import { expandShort, fold, titleFor, learnShort } from './extract.js';
-import { query } from '../../db.js';
+import { query, withConversationLock } from '../../db.js';
 import { guestLanguage, detectGuestLanguage } from '../customer/index.js';
 import {
   translateToLanguage,
@@ -580,11 +580,35 @@ async function needConfirm(ctx: any, args: any) {
     ? null
     : { ...askConfirm, ...(total === undefined ? {} : { total_vnd: total }) };
 }
-export async function executeTool(name: string, args: any, ctx: any) {
+async function conversationStillAiControlled(ctx: any): Promise<boolean> {
+  if (!ctx?.conversation_id || !ctx?.property?.id) return false;
+  const row = (await query<any>(
+    `select c.mode,c.property_id,
+            case when $2::bigint is null then false else exists(
+              select 1 from svc_inbox.messages staff
+               where staff.conversation_id=c.id and staff.role='staff' and staff.direction='out'
+                 and staff.id>$2
+            ) end as staff_replied_after
+       from svc_inbox.conversations c where c.id=$1 limit 1`,
+    [ctx.conversation_id, ctx.messageId || null],
+  )).rows[0];
+  return !!row && row.property_id === ctx.property.id && row.mode === 'ai' && !row.staff_replied_after;
+}
+
+async function executeToolUnlocked(name: string, args: any, ctx: any) {
   await logTool(ctx.conversation_id, `Calling ${name}`, name, { arguments: args });
   try {
     let result: any,
       ask: any = null;
+    // Staff may take over while the model is thinking. Block stale AI side effects.
+    if (
+      ['learn_shorthand', 'book_table', 'create_order', 'handoff_to_human'].includes(name) &&
+      !(await conversationStillAiControlled(ctx))
+    ) {
+      result = { error: 'Cuộc hội thoại hiện do nhân viên phụ trách; không thực hiện thay đổi nào.' };
+      await logTool(ctx.conversation_id, JSON.stringify(result), name, { arguments: args, result });
+      return result;
+    }
     // owner rule: the panel is filled only when staff press "Tích hợp"; the AI just notes what it learned
     if (name === 'update_guest_profile') result = { noted: true, saved: false, fields: args };
     else if (name === 'learn_shorthand') {
@@ -602,7 +626,9 @@ export async function executeTool(name: string, args: any, ctx: any) {
             .includes(fold(term))
         )
           result = { error: 'Chữ này không có trong tin khách vừa gửi, không lưu.' };
-        else {
+        else if (!(await conversationStillAiControlled(ctx))) {
+          result = { error: 'Nhân viên vừa tiếp quản cuộc hội thoại; không lưu nội dung học.' };
+        } else {
           await query(
             'insert into svc_ai.ai_shorthand(property_id,term,meaning,example) values($1,$2,$3,$4) on conflict(property_id,term) do update set meaning=excluded.meaning,example=excluded.example',
             [ctx.property.id, term, meaning, guest.slice(0, 200)],
@@ -642,6 +668,8 @@ export async function executeTool(name: string, args: any, ctx: any) {
           booking.area || undefined,
         );
         result = free.available ? askConfirm : { error: 'Khung giờ này đã hết bàn phù hợp.' };
+      } else if (!old && !(await conversationStillAiControlled(ctx))) {
+        result = { error: 'Nhân viên vừa tiếp quản cuộc hội thoại; chưa giữ bàn.' };
       } else {
         result =
           old ||
@@ -651,6 +679,11 @@ export async function executeTool(name: string, args: any, ctx: any) {
             source: 'ai_chat',
           }));
         if (dishes.length) {
+          // Re-check before creating the separate preorder: a staff takeover may occur after booking.
+          if (!(await conversationStillAiControlled(ctx))) {
+            await flagStaff(ctx.conversation_id, 'Bàn đã được giữ nhưng AI dừng tạo đơn món vì nhân viên vừa tiếp quản hội thoại.');
+            result = { ...result, preorder_not_created: true };
+          } else {
           // món đặt trước → đơn ăn tại quán, hiện ở tab Món
           const order = {
             fulfillment: 'dine_in',
@@ -675,6 +708,7 @@ export async function executeTool(name: string, args: any, ctx: any) {
               total: saved.total,
             },
           };
+          }
         }
       }
     } else if (name === 'quote_delivery') {
@@ -726,6 +760,9 @@ export async function executeTool(name: string, args: any, ctx: any) {
       // AI không tự đặt nguồn đơn / phí
       const { delivery_fee: _f, delivery_km: _k, source: _s, ...safe } = args || {};
       result = await sameOrder(ctx.property.id, ctx.conversation_id, safe);
+      if (!result && !(await conversationStillAiControlled(ctx))) {
+        result = { error: 'Nhân viên vừa tiếp quản cuộc hội thoại; chưa tạo đơn.' };
+      }
       if (!result) {
         result = await createOrder(ctx.property.id, {
           ...safe,
@@ -765,6 +802,13 @@ export async function executeTool(name: string, args: any, ctx: any) {
     throw error;
   }
 }
+export async function executeTool(name: string, args: any, ctx: any) {
+  if (['learn_shorthand', 'book_table', 'create_order', 'handoff_to_human'].includes(name)) {
+    return withConversationLock(ctx?.conversation_id, () => executeToolUnlocked(name, args, ctx));
+  }
+  return executeToolUnlocked(name, args, ctx);
+}
+
 export function inferDates(text: string) {
   const iso = [...text.matchAll(/(20\d{2}-\d{2}-\d{2})/g)].map((x) => x[1]);
   if (iso.length >= 2) return { check_in: iso[0], check_out: iso[1] };
@@ -1024,6 +1068,19 @@ export async function providerAgent(message: string, ctx: any) {
     description,
     parameters: input_schema,
   }));
+  const stopBeforeToolLimit = async () => {
+    // Keep one final model round available for a user-facing answer. If the model still
+    // requests tools on that final round, do not execute a late side effect and then fall
+    // back to text that may not describe the actual booking/order state.
+    await flagStaff(
+      ctx.conversation_id,
+      'AI đã đạt giới hạn vòng xử lý công cụ. Nhân viên vui lòng kiểm tra yêu cầu còn lại trước khi xác nhận với khách.',
+    );
+    return finish({
+      content: 'Dạ em cần kiểm tra thêm để tránh xác nhận nhầm. Nhân viên sẽ hỗ trợ anh/chị ngay ạ.',
+      action: ctx.actionFromTools,
+    });
+  };
   // Câu chủ nhà đã trả lời: cùng chủ đề, hoặc có từ khoá (≥4 ký tự) trùng với câu khách.
   const words = (message.match(/[\p{L}\p{N}]{4,}/gu) || []).slice(0, 5).map((w: string) => '%' + w + '%');
   const kb = (
@@ -1071,6 +1128,7 @@ export async function providerAgent(message: string, ctx: any) {
             .join(''),
           action: ctx.actionFromTools,
         });
+      if (i === MAX_PROVIDER_ROUNDS_PER_REPLY - 1) return stopBeforeToolLimit();
       msgs = [...msgs, { role: 'assistant', content: blocks }];
       const results = [];
       for (const c of calls) {
@@ -1103,6 +1161,7 @@ export async function providerAgent(message: string, ctx: any) {
       const m = r.choices[0].message;
       const calls = (m.tool_calls || []) as any[];
       if (!calls.length) return finish({ content: m.content || '', action: ctx.actionFromTools });
+      if (i === MAX_PROVIDER_ROUNDS_PER_REPLY - 1) return stopBeforeToolLimit();
       msgs.push(m as any);
       for (const call of calls) {
         const result = await executeTool(call.function.name, JSON.parse(call.function.arguments), ctx);
@@ -1135,6 +1194,7 @@ export async function providerAgent(message: string, ctx: any) {
           aiHealth.last_ok = new Date().toISOString();
           return finish({ content: r.text || '', action: ctx.actionFromTools });
         }
+        if (i === MAX_PROVIDER_ROUNDS_PER_REPLY - 1) return stopBeforeToolLimit();
         const parts = [];
         for (const call of calls) {
           const result = await executeTool(call.name || '', call.args || {}, ctx);

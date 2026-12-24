@@ -76,6 +76,7 @@ async function lockDataDir(dataDir: string) {
 
 let local: PGlite | undefined;
 let pool: pg.Pool | undefined;
+let lockPool: pg.Pool | undefined;
 let initialization: Promise<void> | undefined;
 let postgresRlsReady = false;
 
@@ -138,6 +139,14 @@ function openPool(connectionString: string) {
   p.on('error', (error) => console.error('Mất một kết nối Postgres (sẽ tự nối lại):', error.message)); // không có dòng này thì web sập khi DB ngắt kết nối
   return p;
 }
+function openConversationLockPool(connectionString: string) {
+  const url = new URL(connectionString);
+  url.searchParams.delete('sslmode');
+  url.searchParams.delete('sslrootcert');
+  const p = new pg.Pool({ connectionString: url.toString(), max: 2, ssl: databaseSslOptions(connectionString) });
+  p.on('error', (error) => console.error('Conversation lock connection error:', error.message));
+  return p;
+}
 export async function initDb(options: { memory?: boolean } = {}) {
   if (initialization) return initialization;
   if (local || pool) return;
@@ -148,6 +157,7 @@ export async function initDb(options: { memory?: boolean } = {}) {
     try {
     if (process.env.DATABASE_URL && !options.memory) {
       pool = openPool(process.env.DATABASE_URL);
+      lockPool = openConversationLockPool(process.env.DATABASE_URL);
       migrationLock = await pool.connect();
       await migrationLock.query('begin');
       await migrationLock.query('select pg_advisory_xact_lock(120032, 1)');
@@ -219,6 +229,7 @@ export async function initDb(options: { memory?: boolean } = {}) {
       '0045_fix_recursive_tenant_rls.sql',
       '0046_runtime_reliability.sql',
       '0047_expire_legacy_media.sql',
+      '0048_widget_async_actions.sql',
     ]) {
       const exists = await query('select 1 from public.hostia_migrations where name=$1', [name]);
       if (!exists.rows.length) {
@@ -294,11 +305,51 @@ export async function query<T extends pg.QueryResultRow = any>(
   }
   throw new Error('Database not initialized');
 }
+
+// Serialize state transitions and side effects for one conversation across API/worker processes.
+// PostgreSQL uses a session advisory lock held on a dedicated pool client; PGlite uses a
+// process-local keyed mutex (single-process development/test mode only).
+const localConversationLocks = new Map<string, Promise<void>>();
+export async function withConversationLock<T>(conversationId: string | number, fn: () => Promise<T>): Promise<T> {
+  const key = `chatos:conversation:${String(conversationId)}`;
+  if (pool) {
+    if (!lockPool) throw new Error('Conversation lock pool is not initialized');
+    const client = await lockPool.connect();
+    let acquired = false;
+    let destroyClient = false;
+    try {
+      await client.query('select pg_advisory_lock(hashtextextended($1, 0))', [key]);
+      acquired = true;
+      return await fn();
+    } finally {
+      if (acquired) {
+        try { await client.query('select pg_advisory_unlock(hashtextextended($1, 0))', [key]); }
+        catch (error) { console.error('Failed to release conversation advisory lock', error); destroyClient = true; }
+      }
+      client.release(destroyClient);
+    }
+  }
+  if (!local) throw new Error('Database not initialized');
+  const previous = localConversationLocks.get(key) || Promise.resolve();
+  let release!: () => void;
+  const current = new Promise<void>((resolve) => { release = resolve; });
+  const queued = previous.then(() => current);
+  localConversationLocks.set(key, queued);
+  await previous;
+  try { return await fn(); }
+  finally {
+    release();
+    if (localConversationLocks.get(key) === queued) localConversationLocks.delete(key);
+  }
+}
+
 export async function closeDb() {
   const localDb = local;
   const postgresPool = pool;
+  const postgresLockPool = lockPool;
   local = undefined;
   pool = undefined;
+  lockPool = undefined;
   postgresRlsReady = false;
 
   const errors: unknown[] = [];
@@ -309,6 +360,11 @@ export async function closeDb() {
   }
   try {
     await postgresPool?.end();
+  } catch (error) {
+    errors.push(error);
+  }
+  try {
+    await postgresLockPool?.end();
   } catch (error) {
     errors.push(error);
   }

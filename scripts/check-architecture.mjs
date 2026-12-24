@@ -32,6 +32,7 @@ const requiredFiles = [
   'backend/supabase/migrations/0045_fix_recursive_tenant_rls.sql',
   'backend/supabase/migrations/0046_runtime_reliability.sql',
   'backend/supabase/migrations/0047_expire_legacy_media.sql',
+  'backend/supabase/migrations/0048_widget_async_actions.sql',
 ];
 const absent = requiredFiles.filter((name) => !fs.existsSync(path.join(root, name)));
 const packageJson = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
@@ -50,6 +51,7 @@ if (!dbSource.includes("'0044_tenant_rls_ai_delivery.sql'")) errors.push('Tenant
 if (!dbSource.includes("'0045_fix_recursive_tenant_rls.sql'")) errors.push('Recursive tenant RLS repair migration is not registered.');
 if (!dbSource.includes("'0046_runtime_reliability.sql'")) errors.push('Runtime reliability migration is not registered.');
 if (!dbSource.includes("'0047_expire_legacy_media.sql'")) errors.push('Legacy media expiry migration is not registered.');
+if (!dbSource.includes("'0048_widget_async_actions.sql'")) errors.push('Widget action persistence migration is not registered.');
 const jobsSource = fs.readFileSync(path.join(root, 'backend/src/shared/jobs.ts'), 'utf8');
 if (!jobsSource.includes('locked_by=$2') || !jobsSource.includes('locked_by=$4')) errors.push('Outbox acknowledgement/retry must verify worker lease ownership.');
 if (!render.includes('key: CHANNEL_CREDENTIALS_ENCRYPTION_KEY')) errors.push('Render web service must configure the channel encryption key.');
@@ -96,6 +98,8 @@ if (!serverSource.includes('isTenantWidgetOrigin') || !fs.readFileSync(path.join
 const mediaSource = fs.readFileSync(path.join(root, 'backend/src/svc/inbox/media.ts'), 'utf8');
 if (!mediaSource.includes('expires_at>now()') || !mediaSource.includes('revoked_at')) errors.push('Media URL expiry/revocation is missing.');
 const legacyMediaMigration = fs.readFileSync(path.join(root, 'backend/supabase/migrations/0047_expire_legacy_media.sql'), 'utf8');
+const widgetActionsMigration = fs.readFileSync(path.join(root, 'backend/supabase/migrations/0048_widget_async_actions.sql'), 'utf8');
+if (!widgetActionsMigration.includes('assistant_action') || !widgetActionsMigration.includes('assistant_action_at')) errors.push('Widget action persistence migration is incomplete.');
 if (!legacyMediaMigration.includes("created_at + interval '365 days'")) errors.push('Legacy media records must receive a finite expiry.');
 const zaloSource = fs.readFileSync(path.join(root, 'backend/src/svc/channel/zalo.ts'), 'utf8');
 if (!zaloSource.includes('account.app_id') || !zaloSource.includes('maxSkewMs')) errors.push('Zalo webhook app identity and timestamp replay protection are missing.');
@@ -125,9 +129,55 @@ for (const script of ['worker', 'admin:create', 'admin:encrypt-channel-credentia
   if (!packageJson.scripts[script]) errors.push(`Missing npm script: ${script}`);
 }
 const inboxRoutesSource = fs.readFileSync(path.join(root, 'backend/src/svc/inbox/routes.ts'), 'utf8');
+const paymentRoutesSource = fs.readFileSync(path.join(root, 'backend/src/svc/payment/routes.ts'), 'utf8');
+const aiRoutesSource = fs.readFileSync(path.join(root, 'backend/src/svc/ai/routes.ts'), 'utf8');
+const conversationServiceSource = fs.readFileSync(path.join(root, 'backend/src/svc/inbox/conversation.ts'), 'utf8');
 const workerSource = fs.readFileSync(path.join(root, 'backend/src/worker.ts'), 'utf8');
+const renderSource = fs.readFileSync(path.join(root, 'render.yaml'), 'utf8');
+const composeSource = fs.readFileSync(path.join(root, 'compose.yaml'), 'utf8');
+const envExampleSource = fs.readFileSync(path.join(root, '.env.example'), 'utf8');
+const dockerEnvExampleSource = fs.readFileSync(path.join(root, '.env.docker.example'), 'utf8');
+if ((renderSource.match(/key: LLM_BACKUP_MODEL/g) || []).length < 2) errors.push('Render web and worker must both receive the AI fallback model configuration.');
+if (!composeSource.includes('GCP_API_KEY: ${GCP_API_KEY:-}') || !composeSource.includes('LLM_BACKUP_MODEL: ${LLM_BACKUP_MODEL:-}') || !composeSource.includes('AI_MODEL_PRICING_JSON: ${AI_MODEL_PRICING_JSON:-}')) errors.push('Docker API/worker environment must pass through Google AI key, fallback model and pricing configuration.');
+if (!envExampleSource.includes('GCP_API_KEY=') || !envExampleSource.includes('LLM_BACKUP_MODEL=') || !dockerEnvExampleSource.includes('GCP_API_KEY=') || !dockerEnvExampleSource.includes('LLM_BACKUP_MODEL=')) errors.push('Environment examples must document Google AI and fallback model configuration.');
 if (!inboxRoutesSource.includes('/api/v1/inbox/messages/:id/reconcile')) errors.push('Outbound reconciliation API is missing.');
+if (!channelRoutesSource.includes('inboundMessageKey: keys.inboundMessageKey') || !workerSource.includes('legacyInboundIdentity') || !pipelineSource.includes('options.inboundMessageKey')) errors.push('Inbound jobs must persist and reuse one stable message idempotency key across worker retries.');
 if (!workerSource.includes('Reservation expired during cleanup')) errors.push('Stale AI reservation cleanup is missing.');
+
+const widgetSource = fs.readFileSync(path.join(root, 'frontend/widget/widget.ts'), 'utf8');
+if (!widgetSource.includes('hostia_conversation:${key}') || !widgetSource.includes('hostia_external:${key}')) errors.push('Widget browser state must be isolated per public property key.');
+if (!widgetSource.includes('hostia_pending:${key}') || !widgetSource.includes('PENDING_TTL_MS') || !widgetSource.includes('queueSend(message, externalMessageId, mine)')) errors.push('Widget must persist unacknowledged messages and replay them with the same idempotency key in send order.');
+const widgetBundle = fs.readFileSync(path.join(root, 'frontend/public/widget.js'), 'utf8');
+if (!widgetBundle.includes('hostia_pending:${key}') || !widgetBundle.includes('PENDING_TTL_MS') || !widgetBundle.includes('queueSend(message, externalMessageId, mine)')) errors.push('Built public widget bundle is stale relative to the TypeScript source pending-message outbox.');
+if (!pipelineSource.includes('askMeteredModelJson') || !pipelineSource.includes("'contact_facts'") || !pipelineSource.includes("'cart_draft'") || !pipelineSource.includes('providerRounds: 3')) errors.push('Staff AI extraction/cart drafting must reserve and settle metered AI usage.');
+if (!tenantServiceSource.includes('reserve_provider_rounds: providerRounds')) errors.push('AI usage reservations must persist the number of reserved provider rounds.');
+if (!tenantServiceSource.includes("const hasExternalProvider = configuredProvider !== 'none' && configuredProvider !== 'mock'") || !tenantServiceSource.includes("row.hard_limit && hasExternalProvider")) errors.push('No-provider mock fallback must consume AI credits without reserving an external USD cost.');
+const translationSource = fs.readFileSync(path.join(root, 'backend/src/svc/inbox/translation.ts'), 'utf8');
+if (!(translationSource.indexOf('set translation_vi=$2') < translationSource.indexOf('inputTokens: Math.ceil(source.length / 4)'))) errors.push('Translation results must be persisted before usage settlement to avoid losing output on worker restart.');
+if (!transcriptionSource.includes('jsonb_set(attachments') || !transcriptionSource.includes('persistUncertainTranscript')) errors.push('Audio transcription must persist per-attachment progress and surface uncertain partial results.');
+const conversationSource = fs.readFileSync(path.join(root, 'backend/src/svc/inbox/conversation.ts'), 'utf8');
+if (!pipelineSource.includes("error: 'transcription_uncertain'") || !pipelineSource.includes('Không thể xác nhận đầy đủ lời chép') || !conversationSource.includes("case when transcript like '%Không thể xác nhận đầy đủ lời chép%' then null")) errors.push('Uncertain partial voice transcripts must be escalated to staff and excluded from AI chat history.');
+if (!widgetSource.includes('now - Number(item.createdAt) >= 0')) errors.push('Widget pending outbox must reject future-dated localStorage entries.');
+if (!pipelineSource.includes('actionUpdated: false') || pipelineSource.includes("export async function sendStaffAttachment") && pipelineSource.slice(pipelineSource.indexOf('export async function sendStaffAttachment'), pipelineSource.indexOf('// AI tự học')).includes("set mode='ai'")) errors.push('Staff attachment delivery must not reference an undefined action flag or resume AI mode implicitly.');
+if (!jobsSource.includes('outbound-lease-expired:') || !jobsSource.includes("then 'unknown' else 'failed'")) errors.push('Expired final outbound leases must transition sending messages to an explicit unknown state.');
+if (!workerDomainSource.includes('claimJobs(id, 1, 60_000)') || !workerDomainSource.includes('claimOutbox(id, 1)')) errors.push('Worker must not pre-claim more jobs than it can lease/heartbeat with the configured small DB pool.');
+
+
+if (!transcriptionSource.includes("direction='in' and role='guest'")) errors.push('Automatic transcription must only process incoming guest audio, not staff-sent audio.');
+if (!aiAgentSource.includes('conversationStillAiControlled') || !aiAgentSource.includes("'learn_shorthand', 'book_table', 'create_order', 'handoff_to_human'")) errors.push('AI side-effect tools must verify that the conversation is still AI-controlled.');
+if (!aiAgentSource.includes('if (i === MAX_PROVIDER_ROUNDS_PER_REPLY - 1) return stopBeforeToolLimit();') || !aiAgentSource.includes('const stopBeforeToolLimit = async () =>')) errors.push('AI tool execution must reserve the final provider round for a user-facing answer and avoid side effects at the tool limit.');
+if (!pipelineSource.includes('row.staff_replied_after') || !pipelineSource.includes('AI reply cancelled because staff took over') || !pipelineSource.includes('sourceMessageId || null')) errors.push('Outbound delivery must cancel stale AI replies after staff takeover or a newer staff response.');
+if (!aiAgentSource.includes('staff_replied_after') || !aiAgentSource.includes('ctx.messageId || null')) errors.push('AI side-effect tools must stop when staff has replied after the triggering guest message.');
+if (!paymentRoutesSource.includes('withConversationLock(c.id') || !aiRoutesSource.includes('withConversationLock(c.id') || !conversationServiceSource.includes('return withConversationLock(c.id')) errors.push('Payment, knowledge-answer and web-channel staff sends must serialize against AI actions.');
+if (!dbSource.includes('export async function withConversationLock') || !dbSource.includes('pg_advisory_lock(hashtextextended')) errors.push('Conversation state transitions must use a cross-process PostgreSQL advisory lock.');
+if (!aiAgentSource.includes('withConversationLock(ctx?.conversation_id') || !inboxRoutesSource.includes('withConversationLock(req.params.id') || !inboxRoutesSource.includes('withConversationLock(conversation.id') || !pipelineSource.includes('withConversationLock(input.conversationId,') || !pipelineSource.includes('withConversationLock(conv.id,')) errors.push('AI tools, staff takeover/send, AI final enqueue and provider delivery must share the same conversation lock.');
+const fnbTests = fs.readFileSync(path.join(root, 'backend/tests/fnb.test.ts'), 'utf8');
+const channelTests = fs.readFileSync(path.join(root, 'backend/tests/channels.test.ts'), 'utf8');
+if (!fnbTests.includes('không cho AI tạo đơn hoặc giữ bàn sau khi nhân viên tiếp quản hội thoại')) errors.push('AI handoff business-side-effect regression test is missing.');
+if (!channelTests.includes('keeps the same durable key across worker retries but does not collapse separate identical messages')) errors.push('Inbound idempotency regression coverage for missing provider IDs/timestamps is missing.');
+if (!channelTests.includes('payload.inboundMessageKey') || !channelTests.includes('inboundMessageKey: job.payload.inboundMessageKey')) errors.push('Webhook regression tests must assert the persisted inbound key is passed unchanged to the worker consumer.');
+if (!channelTests.includes('AI handoff delivery race')) errors.push('Queued AI delivery handoff regression test is missing.');
+
 if (errors.length) {
   console.error(errors.join('\n'));
   process.exit(1);

@@ -50,6 +50,7 @@ Các biến kiểm soát AI (cần đồng bộ giống nhau ở API và worker)
 | `AI_MAX_CONTEXT_CHARS` | `16000` | Trần ký tự lịch sử hội thoại đưa vào prompt (4.000–40.000). |
 | `AI_MAX_REQUEST_COST_USD` | `0.05` | Mức reserve USD cho một provider round. Một reply reserve tối đa 5 round để bao phủ chuỗi tool calls; translation/transcription reserve 1 round. |
 | `AI_MODEL_PRICING_JSON` | `{}` | Bảng giá nội bộ theo model để ước tính USD từ token/audio; cập nhật khi đổi model hoặc bảng giá provider. |
+| `LLM_BACKUP_MODEL` | `gemini-3.1-flash-lite` | Model dự phòng khi Gemini quá tải; cấu hình giống nhau ở API và worker. |
 
 Ví dụ cấu trúc `AI_MODEL_PRICING_JSON` (đơn vị USD trên 1 triệu token / 1 GiB audio; không phải dữ liệu giá tự cập nhật):
 
@@ -62,16 +63,17 @@ Ví dụ cấu trúc `AI_MODEL_PRICING_JSON` (đơn vị USD trên 1 triệu tok
 }
 ```
 
-Thay số `0` bằng mức giá bạn đã xác minh với nhà cung cấp; không copy ví dụ zero vào production. Bản dịch dùng ước lượng token từ ký tự; transcription đo byte audio. Đối chiếu ledger với invoice provider mỗi tháng. Khi provider xác nhận thất bại, USD reserve được giải phóng nhưng AI credit attempt vẫn được ghi nhận; kết quả `unknown` giữ reserve để tránh chi tiêu vượt dự toán. Một reply có thể gọi model nhiều vòng khi dùng tools, nên backend reserve `AI_MAX_REQUEST_COST_USD × 5` trước khi gọi; số vòng tối đa được chia sẻ giữa `agent.ts` và `ai-limits.ts`. Hard budget vẫn là cơ chế reserve chứ không phải cam kết hóa đơn tuyệt đối: request thực tế có thể vượt reserve nếu bảng giá/model/token/audio hoặc cách tính phí của provider khác với cấu hình.
+Thay số `0` bằng mức giá bạn đã xác minh với nhà cung cấp; không copy ví dụ zero vào production. Bản dịch dùng ước lượng token từ ký tự; transcription đo byte audio. Đối chiếu ledger với invoice provider mỗi tháng. Khi provider xác nhận thất bại, USD reserve được giải phóng nhưng AI credit attempt vẫn được ghi nhận; kết quả `unknown` giữ reserve để tránh chi tiêu vượt dự toán. Một reply có thể gọi model nhiều vòng khi dùng tools, nên backend reserve `AI_MAX_REQUEST_COST_USD × 5` trước khi gọi; vòng cuối được dành cho câu trả lời, tool call mới ở vòng cuối không được thực thi và sẽ chuyển nhân viên kiểm tra. Số vòng tối đa được chia sẻ giữa `agent.ts` và `ai-limits.ts`. Hard budget vẫn là cơ chế reserve chứ không phải cam kết hóa đơn tuyệt đối: request thực tế có thể vượt reserve nếu bảng giá/model/token/audio hoặc cách tính phí của provider khác với cấu hình.
 
 ## 3. Realtime, webhook và giới hạn tốc độ
 
-- Inbound webhook phải được xác minh chữ ký, sau đó lưu normalized event thành job `channel.accept-inbound` có idempotency key trước khi trả HTTP 2xx. Worker nhận job theo thứ tự từng hội thoại, ghi message + `inbox.message.received` outbox event trong cùng transaction; outbox consumer tiếp tục hand-off AI thành job riêng. Provider retry không tạo message/job trùng.
+- Inbound webhook phải được xác minh chữ ký, sau đó lưu normalized event thành job `channel.accept-inbound` có idempotency key trước khi trả HTTP 2xx. Worker nhận job theo thứ tự từng hội thoại, ghi message + `inbox.message.received` outbox event trong cùng transaction; outbox consumer tiếp tục hand-off AI thành job riêng. Provider retry không tạo message/job trùng. Legacy job đã lưu trước trường `inboundMessageKey` được worker gắn khóa dựa trên job ID để vẫn retry idempotent sau nâng cấp.
 - Reaction webhook được đưa vào durable job queue và ACK chỉ sau khi job đã được lưu. Nếu DB không ghi được job, endpoint trả lỗi để provider retry; không ACK event chưa bền vững.
 - Outbound dùng trạng thái `queued/sending/sent/failed/unknown`; không tự retry trạng thái `unknown` vì provider có thể đã nhận tin. Đối soát thủ công mới xác định kết quả mơ hồ.
 - SSE production đọc `svc_platform.realtime_events` theo property + cursor, nên API và worker process riêng vẫn phát cùng một stream. Inbound notification được ghi idempotent từ transactional outbox; các projection cho thao tác khác ghi sau commit, thử lại 3 lần và log nếu vẫn lỗi. Event được giữ 7 ngày; client refetch dữ liệu khi kết nối lại để khôi phục trạng thái thay vì coi SSE là nguồn dữ liệu chính.
 - Rate limit login, invitation và widget dùng bảng `svc_platform.rate_limit_buckets`, bộ đếm dùng chung giữa mọi API replica; nếu DB rate-limit không truy cập được, request bị từ chối an toàn.
 - Owner/Admin cấu hình origin HTTPS chính xác theo chi nhánh tại Workspace → Cửa hàng → Website được phép nhúng Chat Widget. Global `ALLOWED_ORIGIN` không thay thế allowlist riêng này.
+- Widget giữ tối đa 20 tin chưa nhận ACK trong `localStorage` theo public property key, thời hạn 24 giờ; khi tải lại trang sẽ thử lại bằng idempotency key cũ để tránh ghi trùng nếu server đã commit nhưng HTTP ACK bị mất. Nội dung chờ gửi được lưu ở browser storage dạng thường (không mã hóa bởi widget), vì vậy không nên dùng widget trên thiết bị công cộng/chia sẻ khi người dùng nhập dữ liệu nhạy cảm.
 - Media URL mới hết hạn theo `MEDIA_URL_TTL_DAYS`; staff có quyền Owner/Admin/Manager có thể thu hồi URL bằng API `DELETE /api/v1/inbox/media/{token}`. Migration `0047` gán hạn 365 ngày từ `created_at` cho media cũ trước đây chưa có `expires_at`.
 
 ## 4. Khởi tạo Platform Admin lần đầu
@@ -185,13 +187,15 @@ Hiện có:
 - Usage ledger idempotent.
 - AI quota được reserve atomically trước mọi đường gọi reply/translation/transcription; cùng một idempotency key không được gọi lại khi trạng thái là reserved/settled/unknown.
 - Có `ai_usage_events` và `ai_budgets`: theo dõi model/provider, token/audio, chi phí ước tính, trạng thái và hạn mức USD theo tenant. Owner/admin xem và cập nhật budget trong `/workspace`.
+- Tính năng nhân viên bấm **Tích hợp** cũng được tính usage: trích xuất thông tin liên hệ (`contact_facts`) và gợi ý giỏ hàng (`cart_draft`) reserve tối đa 3 provider rounds mỗi thao tác trước khi gọi; không còn đường gọi model ẩn ngoài usage ledger. Khi không cấu hình provider, chế độ mock vẫn tiêu thụ AI credit theo chính sách nhưng không reserve USD external cost.
+- Tin thoại có kết quả transcription không chắc chắn được giữ cho nhân viên xem/nghe lại, nhưng marker transcript không được đưa vào lịch sử AI, không kích hoạt AI reply và không dùng để tự tạo profile/cart.
 - Invoice schema và platform-admin plan/status controls. Khi Platform Admin chuyển thuê bao sang `active`, API mở kỳ tháng/năm mới; chuyển sang `trialing` mở trial 14 ngày. Với `canceled`, có thể chọn `cancel_at_period_end` để giữ quyền đến hết kỳ. Các thao tác này là override vận hành thủ công, chưa thay thế billing provider.
 
 **Chưa có thanh toán thuê bao đầu-cuối**: chưa tích hợp checkout/callback/đối soát nhà cung cấp thanh toán cho invoice ChatOS. Module `payment` hiện tại phục vụ QR/thanh toán đơn hàng F&B, không phải thu tiền thuê bao SaaS. Không đánh dấu invoice paid chỉ dựa vào redirect phía trình duyệt.
 
 ## 8. Webhook và kênh
 
-- Webhook inbound xác minh chữ ký (provider adapter), chuẩn hóa sự kiện, ghi message + idempotency + durable job trong **cùng transaction PostgreSQL**, rồi mới trả success ACK cho provider. Sự kiện trùng được loại bằng unique idempotency key; khi provider có message ID thì khóa dựa trên ID đó.
+- Webhook inbound xác minh chữ ký (provider adapter), chuẩn hóa sự kiện và ghi normalized payload + durable `channel.accept-inbound` job + idempotency key vào PostgreSQL trước khi trả success ACK. Worker sau đó ghi message + `inbox.message.received` outbox event trong cùng transaction. Khi provider có message ID, khóa dựa trên ID đó; nếu không có ID nhưng có timestamp ổn định, khóa dựa trên timestamp + payload. Nếu provider không cung cấp cả hai, hệ thống tạo UUID và lưu trong job để retry nội bộ không nhân đôi; trong trường hợp đó không thể phân biệt tuyệt đối một webhook provider gửi lại với hai tin giống hệt nhau hợp lệ.
 - Worker xử lý `channel.accept-inbound` tuần tự theo external conversation key, ghi message + `inbox.message.received` outbox event trong transaction. Outbox consumer dùng stable event key để persist `message.created`/`conversation.updated` vào SSE stream rồi enqueue `inbox.process-inbound`, được tuần tự theo `conversationId`; mọi job có lease, retry và dead-letter. Không giữ DB transaction trong lúc gọi AI/provider. Nếu AI đã chạy nhưng kết quả chưa được lưu, hệ thống không gọi lại mù; hội thoại được gắn cờ để nhân viên kiểm tra.
 - Outbound được ghi message + job trong cùng transaction. API trả trạng thái `queued`; worker cập nhật `sending` → `sent` / `failed` / `unknown`. `Idempotency-Key` từ client giúp retry HTTP không tạo thêm message. Client tích hợp ngoài phải gửi key ổn định cho mọi lần retry của cùng một thao tác; nếu bỏ header thì compatibility mode không thể bảo đảm chặn bản tin trùng. File/voice client giữ key ổn định trong lần retry.
 - Chỉ lỗi chắc chắn retry an toàn (ví dụ HTTP 429 theo adapter) mới được tự retry có backoff. Timeout, mất socket, lỗi 5xx sau khi bắt đầu gửi hoặc worker chết khi trạng thái `sending` chuyển thành `unknown`; không tự gửi lại vì provider có thể đã nhận tin.
@@ -208,6 +212,7 @@ Hiện có:
 Worker hiện xử lý durable jobs trong Postgres, lease, retry exponential backoff, dead-letter status, cleanup và trial expiry. Monitor bảng:
 
 - `svc_platform.jobs`: `queued`, `processing`, `failed`, `dead`; xem queue age, attempts, `last_error` và conversation đang bị chặn bởi job trước.
+- Các thao tác thay đổi trạng thái hội thoại (AI side-effect tools, staff takeover/send, AI enqueue cuối cùng và outbound provider delivery) dùng cùng khóa advisory theo conversation trên PostgreSQL. Lock được giữ qua bước kiểm tra quyền điều khiển và enqueue/gửi để tránh race AI–nhân viên giữa nhiều API/worker instance. PGlite chỉ có mutex trong một process; không dùng PGlite multi-process cho staging/production.
 - `svc_inbox.messages`: lọc outbound `delivery_status in ('queued','sending','unknown','failed')`; `unknown` cần đối soát, không retry tự động.
 - `svc_platform.ai_usage_events`: theo dõi số record `reserved` quá 10 phút, `unknown`, token/audio và estimated cost theo tenant/model.
 - `svc_platform.outbox_events`: pending/retry/processed; `dead_at` đánh dấu sự kiện hết lượt retry. Kiểm tra `last_error` để biết consumer nào chưa được đăng ký.
